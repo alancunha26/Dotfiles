@@ -67,6 +67,7 @@ for _, class in ipairs({ "mpv", "nm-connection-editor", "org.gnome.Nautilus", "o
     rule({ class = class }, { float = true, size = "monitor_w*0.75 monitor_h*0.75" })
 end
 rule({ class = "org.corectrl.CoreCtrl" }, { float = true, size = "monitor_w*0.75 monitor_h*0.75" })
+rule({ class = "com.gabm.satty" }, { float = true, center = true, size = "monitor_w*0.75 monitor_h*0.75" })
 -- the calculator stays on top (pinned: also on every workspace); Super+T unpins it
 rule({ class = "org.gnome.Calculator" }, { float = true, center = true, pin = true })
 

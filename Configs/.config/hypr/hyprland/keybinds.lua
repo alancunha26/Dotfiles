@@ -102,17 +102,24 @@ bind("SUPER + P",          exec(grimblast .. " copysave area --notify --freeze")
 bind("SUPER + SHIFT + P",  exec(grimblast .. " copysave output --notify"), { description = "Screenshot monitor" })
 bind("SUPER + CTRL + P",   exec(grimblast .. " copysave screen --notify"), { description = "Screenshot all monitors" })
 bind("SUPER + ALT + P",    exec(grimblast .. " copysave active --notify"), { description = "Screenshot window" })
+-- Enter copies and saves next to the other screenshots, in grimblast's file name format
+bind(mainMod .. " + A", exec(grimblast .. [[ --freeze save area - | satty --filename - --copy-command wl-copy --early-exit --actions-on-enter save-to-clipboard,save-to-file,exit --output-filename "$HOME/Pictures/%Y-%m-%dT%H:%M:%S,%f%:z.png"]]), { description = "Screenshot area and annotate" })
+-- Cancelling the selection makes tesseract fail, so the clipboard keeps what it had
+bind(mainMod .. " + O", exec([[text=$(]] .. grimblast .. [[ --freeze save area - | tesseract - - -l eng+por) && [ -n "$text" ] && wl-copy -- "$text" && notify-send -a OCR "Text copied" "$text"]]), { description = "Copy text from screen area (OCR)" })
 
 -- Screen recording binds (press again to stop, quick binds record pc audio)
 bind("SUPER + SHIFT + R",  exec(wfrecord .. " area"), { description = "Record area (again to stop)" })
 bind("SUPER + CTRL + R",   exec(wfrecord .. " output"), { description = "Record monitor (again to stop)" })
 bind("SUPER + ALT + R",    exec(wfrecord .. " menu"), { description = "Recording menu" })
 
--- Multimedia keys for volume
-bind("XF86AudioRaiseVolume", exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true, description = "Volume up" })
-bind("XF86AudioLowerVolume", exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { locked = true, repeating = true, description = "Volume down" })
-bind("XF86AudioMute",        exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     { locked = true, repeating = true, description = "Mute" })
-bind("XF86AudioMicMute",     exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   { locked = true, repeating = true, description = "Mute microphone" })
+-- Multimedia keys for volume. swayosd changes the volume and shows the popup;
+-- --max-volume 100 keeps the old wpctl -l 1 cap (swayosd allows 150 by default)
+local volume_up   = "swayosd-client --output-volume +5 --max-volume 100"
+local volume_down = "swayosd-client --output-volume -5"
+bind("XF86AudioRaiseVolume", exec(volume_up),   { locked = true, repeating = true, description = "Volume up" })
+bind("XF86AudioLowerVolume", exec(volume_down), { locked = true, repeating = true, description = "Volume down" })
+bind("XF86AudioMute",        exec("swayosd-client --output-volume mute-toggle"), { locked = true, repeating = true, description = "Mute" })
+bind("XF86AudioMicMute",     exec("swayosd-client --input-volume mute-toggle"),  { locked = true, repeating = true, description = "Mute microphone" })
 
 -- Music without media keys (40% keyboard): Super+Alt with the vim keys. `music`
 -- controls whichever player started playing last (cliamp, Brave, mpv...)
@@ -120,8 +127,8 @@ bind(mainMod .. " + M",             exec("$HOME/.local/bin/cliamp-toggle"), { de
 bind(mainMod .. " + ALT + SPACE",   exec("$HOME/.local/bin/music toggle"),                               { locked = true, description = "Play/pause" })
 bind(mainMod .. " + ALT + L",       exec("$HOME/.local/bin/music next"),                                 { locked = true, description = "Next track" })
 bind(mainMod .. " + ALT + H",       exec("$HOME/.local/bin/music prev"),                                 { locked = true, description = "Previous track" })
-bind(mainMod .. " + ALT + K",       exec("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true, description = "Volume up" })
-bind(mainMod .. " + ALT + J",       exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { locked = true, repeating = true, description = "Volume down" })
+bind(mainMod .. " + ALT + K",       exec(volume_up),   { locked = true, repeating = true, description = "Volume up" })
+bind(mainMod .. " + ALT + J",       exec(volume_down), { locked = true, repeating = true, description = "Volume down" })
 
 -- Media keys, for keyboards that have them
 bind("XF86AudioNext",  exec("$HOME/.local/bin/music next"),       { locked = true, description = "Next track" })

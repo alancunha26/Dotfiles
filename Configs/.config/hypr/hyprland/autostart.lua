@@ -17,6 +17,7 @@ hl.on("hyprland.start", function()
 
     -- Everything else
     hl.exec_cmd("uwsm app -t service -s s -- swaync")
+    hl.exec_cmd("uwsm app -t service -s s -- swayosd-server")
     hl.exec_cmd("uwsm app -t service -s a -- nm-applet --indicator")
     hl.exec_cmd("uwsm app -t service -s s -- wl-paste --type text --watch cliphist store")
     hl.exec_cmd("uwsm app -t service -s s -- wl-paste --type image --watch cliphist store")

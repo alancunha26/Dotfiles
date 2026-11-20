@@ -80,7 +80,7 @@ REAL_DIRS=(.config .config/cliamp .config/gtk-4.0 .config/systemd .config/system
 
 SYSTEM_SERVICES=(NetworkManager.service lactd.service fstrim.timer reflector.timer)
 DISPLAY_MANAGER=ly@tty2.service # replaces the getty on the same tty
-USER_SERVICES=(waybar.service hyprpolkitagent.service hyprpaper.service hypridle.service dots-check.timer
+USER_SERVICES=(waybar.service hyprpolkitagent.service hyprpaper.service hypridle.service hyprsunset.service dots-check.timer
   protonmail-bridge.service)
 
 ZSH_PLUGINS=(https://github.com/zsh-users/zsh-autosuggestions https://github.com/jeffreytse/zsh-vi-mode)
