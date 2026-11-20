@@ -57,6 +57,11 @@ Afterwards, reboot. A few things can't be automated:
 - **Pushing**: the clone uses HTTPS, with pushes going over SSH. Add an SSH key to GitHub first.
 - **Godot** and **Steam** settings: see [Godot with Neovim](#godot-with-neovim) and
   [Gaming](#gaming).
+- **A user other than `alancunha`**: two configs hold full `/home/alancunha/...` paths, so edit
+  them by hand. [GTK bookmarks](Configs/.config/gtk-3.0/bookmarks) (Nautilus's sidebar) only take
+  full `file://` paths. The [D&D importer config](Configs/.config/5etools-importer/config.json)
+  could use `~/...` once 5etools-importer expands `~` when it loads its config, which it doesn't
+  yet.
 
 ## Keeping the machine in sync
 
