@@ -140,11 +140,12 @@ for namespace, alpha in pairs({
     notifications = 0,
     ["swaync-notification-window"] = 0,
     ["swaync-control-center"] = 0,
-    swayosd = 0,
 }) do
     hl.layer_rule({ match = { namespace = namespace }, blur = true, ignore_alpha = alpha })
 end
 hl.layer_rule({ match = { namespace = "logout_dialog" }, blur = true })
+-- swayosd gets no blur with ignore_alpha at any value (tested 0 and 0.1), only without it
+hl.layer_rule({ match = { namespace = "swayosd" }, blur = true })
 -- The notification panel slides in from the right edge, like a drawer
 hl.layer_rule({ match = { namespace = "swaync-control-center" }, animation = "slide right" })
 
