@@ -140,6 +140,7 @@ for namespace, alpha in pairs({
     notifications = 0,
     ["swaync-notification-window"] = 0,
     ["swaync-control-center"] = 0,
+    swayosd = 0,
 }) do
     hl.layer_rule({ match = { namespace = namespace }, blur = true, ignore_alpha = alpha })
 end
