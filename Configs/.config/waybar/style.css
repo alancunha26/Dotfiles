@@ -249,8 +249,12 @@ window#waybar > box {
 }
 
 /* yellow while the screen is warm, like caffeine while it's on */
+/* the moon glyph sits 2px below the other icons; the bottom padding lifts it */
 #custom-nightlight {
-  margin: 0 4px;
+  margin-right: 8px;
+  margin-left: 8px;
+  padding-bottom: 4px;
+  min-width: 18px;
   font-size: 16px;
   color: @foreground;
   transition: all 0.15s ease-in-out;
