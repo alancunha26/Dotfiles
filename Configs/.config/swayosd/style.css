@@ -1,9 +1,11 @@
 /* Replaces /etc/xdg/swayosd/style.css as a whole, so it repeats every rule.
-   Colors match the swaync notifications; Hyprland blurs what's behind. */
+   Colors match the swaync notifications. GTK 4.24 asks Hyprland for blur only
+   where CSS sets backdrop-filter, and Hyprland follows that over the layer rule. */
 window#osd {
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.04);
   background: rgba(34, 36, 54, 0.6);
+  backdrop-filter: blur(16px);
 }
 
 window#osd #container {

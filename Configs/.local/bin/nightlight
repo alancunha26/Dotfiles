@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+## Night light on/off. On runs hyprsunset.service, which follows the schedule in
+## ~/.config/hypr/hyprsunset.conf; off stops it, and the colors go back to neutral.
+## Off lasts until the next toggle or login (the service is enabled).
+## Usage: nightlight [toggle|status]
+## hyprsunset's IPC can't report whether `identity` is set, so the service state is the switch.
+
+## Waybar indicator (custom/nightlight module, signal 9)
+if [ "$1" = status ]; then
+    if ! systemctl --user is-active -q hyprsunset.service; then
+        echo '{"text": "󰖔", "class": "off", "tooltip": "Night light: off"}'
+    elif hyprctl hyprsunset profile 2> /dev/null | grep -q 'Identity: true'; then
+        echo '{"text": "󰖔", "class": "day", "tooltip": "Night light: on, neutral until the evening"}'
+    else
+        printf '{"text": "󰖔", "class": "on", "tooltip": "Night light: on, %sK"}\n' \
+            "$(hyprctl hyprsunset temperature 2> /dev/null)"
+    fi
+    exit 0
+fi
+
+if systemctl --user is-active -q hyprsunset.service; then
+    systemctl --user stop hyprsunset.service
+else
+    systemctl --user start hyprsunset.service
+    for _ in $(seq 20); do hyprctl hyprsunset profile &> /dev/null && break; sleep 0.1; done
+fi
+pkill -RTMIN+9 -x waybar

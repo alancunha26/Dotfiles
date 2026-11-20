@@ -264,6 +264,26 @@ window#waybar > box {
   opacity: 0.7;
 }
 
+/* yellow while the screen is warm, plain during the day, dim when switched off */
+#custom-nightlight {
+  margin: 0 4px;
+  font-size: 16px;
+  color: @foreground;
+  transition: all 0.15s ease-in-out;
+}
+
+#custom-nightlight.on {
+  color: @color3;
+}
+
+#custom-nightlight.off {
+  opacity: 0.4;
+}
+
+#custom-nightlight:hover {
+  opacity: 0.7;
+}
+
 #custom-notification {
   margin: 0 8px;
   font-size: 15px;

@@ -53,7 +53,7 @@ swayosd                      # Volume popup (swayosd-server runs from autostart)
 swaync-git                   # Notification daemon + panel (git: the calendar widget is unreleased after 0.12.6; switch back to swaync once a release has it)
 grim                         # Screenshot tool
 slurp                        # Region selector for screenshot/screenshare
-satty                        # Screenshot annotation (Super+A)
+satty                        # Screenshot annotation (Super+Ctrl+Shift+P)
 wf-recorder                  # Screen recorder for wlroots compositors
 cliphist                     # Clipboard manager
 wl-clipboard                 # Clipboard utilities for wayland
@@ -129,7 +129,7 @@ mpv                          # Video player
 nsxiv                        # Simple image viewer
 zathura                      # Simple document viewer
 zathura-pdf-mupdf            # PDF and Epub support for zathura
-tesseract-data-eng           # OCR language data for mupdf and Super+O (pinned: pacman would pick Afrikaans)
+tesseract-data-eng           # OCR language data for mupdf and Super+Alt+Shift+P (pinned: pacman would pick Afrikaans)
 tesseract-data-por           # OCR language data, Portuguese
 cliamp                       # Terminal music player: local files, Spotify (Premium), YouTube, radio
 cava                         # Audio visualizer

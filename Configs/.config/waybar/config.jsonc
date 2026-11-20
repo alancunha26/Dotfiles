@@ -54,6 +54,7 @@
     "wireplumber#sink",
     "wireplumber#source",
     "idle_inhibitor",
+    "custom/nightlight",
     "cpu",
     "network",
     "custom/recording",
@@ -112,6 +113,15 @@
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
   },
+  // interval 60 catches the schedule's switches at 20:00 and 7:00; toggles signal it
+  "custom/nightlight": {
+    "exec": "$HOME/.local/bin/nightlight status",
+    "return-type": "json",
+    "interval": 60,
+    "signal": 9,
+    "on-click": "$HOME/.local/bin/nightlight",
+    "tooltip": true
+  },
   "custom/recording": {
     "exec": "$HOME/.local/bin/wf-record status",
     "return-type": "json",
@@ -166,8 +176,9 @@
   "wireplumber#sink": {
     "node-type": "Audio/Sink",
     "format": "{icon}",
-    "scroll-step": 5,
-    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-scroll-up": "swayosd-client --output-volume +5 --max-volume 100",
+    "on-scroll-down": "swayosd-client --output-volume -5",
+    "on-click-right": "swayosd-client --output-volume mute-toggle",
     "on-click": "pavucontrol --tab=3",
     "tooltip-format": "Output: {node_name} ({volume}%)",
     "format-muted": "",
@@ -179,11 +190,12 @@
   },
   "wireplumber#source": {
     "node-type": "Audio/Source",
-    "scroll-step": 5,
+    "on-scroll-up": "swayosd-client --input-volume +5 --max-volume 100",
+    "on-scroll-down": "swayosd-client --input-volume -5",
     "format": "",
     "format-muted": "",
     "on-click": "pavucontrol --tab=4",
-    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+    "on-click-right": "swayosd-client --input-volume mute-toggle",
     "tooltip-format": "Input: {node_name} ({volume}%)"
   },
   // date and keyboard layout share one pill, like the tray and music drawers
