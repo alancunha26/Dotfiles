@@ -176,26 +176,6 @@ window#waybar > box {
   opacity: 0.7;
 }
 
-#cpu {
-  margin: 0 8px;
-  color: @foreground;
-  transition: all 0.15s ease-in-out;
-}
-
-#cpu:hover {
-  opacity: 0.7;
-}
-
-#network {
-  margin: 0 8px;
-  color: @foreground;
-  transition: all 0.15s ease-in-out;
-}
-
-#network:hover {
-  opacity: 0.7;
-}
-
 #wireplumber.source {
   margin-right: 4px;
   margin-left: 8px;
