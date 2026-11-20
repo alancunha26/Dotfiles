@@ -5,7 +5,7 @@
 GRIMBLAST="$HOME/.local/bin/grimblast"
 
 CHOICE="$(printf '%s\n' '󰩭  Area' '󰖯  Window' '󰍹  Monitor' '󰍺  All monitors' '󰏫  Annotate area' \
-    '󰊄  Copy text from area' | rofi -dmenu -i -format i -p 'Screenshot')" || exit 0
+    '󰊄  Copy text from area' | rofi -dmenu -i -format i -p '󰄀')" || exit 0
 sleep 0.3 # rofi fades out; capturing sooner puts it in the picture
 
 case "$CHOICE" in
