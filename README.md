@@ -49,7 +49,7 @@ These are the steps, in order (run a subset with `--only` / `--skip`):
 | `runtimes`   | asdf plugins and the versions pinned in [.tool-versions](Configs/.tool-versions), npm globals   |
 | `themes`     | Clones my [Themes](https://github.com/alancunha26/Themes) and links GTK, icon and cursor themes |
 | `apps`       | Claude Code                                                                                     |
-| `services`   | Enables NetworkManager, LACT, fstrim, reflector, ly and the Hyprland user services              |
+| `services`   | Enables NetworkManager, LACT, fstrim, reflector, paccache, oomd, ly and the Hyprland user services |
 
 Afterwards, reboot. A few things can't be automated:
 

@@ -78,7 +78,10 @@ REAL_DIRS=(.config .config/cliamp .config/gtk-4.0 .config/systemd .config/system
   .local/share .local/share/applications .claude .claude/skills .config/thunderbird .config/thunderbird/default
   .t3 .t3/userdata)
 
-SYSTEM_SERVICES=(NetworkManager.service lactd.service fstrim.timer reflector.timer)
+# paccache.timer (pacman-contrib): weekly, keeps the last 3 versions of each package for downgrades.
+# systemd-oomd: kills the app under the most memory pressure before the desktop freezes; what it
+# watches is in Extras/system/etc/systemd/system/user@.service.d/oomd.conf.
+SYSTEM_SERVICES=(NetworkManager.service lactd.service fstrim.timer reflector.timer paccache.timer systemd-oomd.service)
 DISPLAY_MANAGER=ly@tty2.service # replaces the getty on the same tty
 USER_SERVICES=(waybar.service hyprpolkitagent.service hyprpaper.service hypridle.service hyprsunset.service dots-check.timer
   protonmail-bridge.service)
