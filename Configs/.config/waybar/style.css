@@ -240,11 +240,15 @@ window#waybar > box {
   transition: all 0.15s ease-in-out;
 }
 
+#idle_inhibitor.activated {
+  color: @color3;
+}
+
 #idle_inhibitor:hover {
   opacity: 0.7;
 }
 
-/* yellow while the screen is warm, plain during the day, dim when switched off */
+/* yellow while the screen is warm, like caffeine while it's on */
 #custom-nightlight {
   margin: 0 4px;
   font-size: 16px;
@@ -254,10 +258,6 @@ window#waybar > box {
 
 #custom-nightlight.on {
   color: @color3;
-}
-
-#custom-nightlight.off {
-  opacity: 0.4;
 }
 
 #custom-nightlight:hover {

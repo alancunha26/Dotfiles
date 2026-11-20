@@ -100,13 +100,7 @@ end, { description = "Cycle windows backwards" })
 
 -- Screenshot binds
 bind("SUPER + P",          exec(grimblast .. " copysave area --notify --freeze"), { description = "Screenshot area" })
-bind("SUPER + SHIFT + P",  exec(grimblast .. " copysave output --notify"), { description = "Screenshot monitor" })
-bind("SUPER + CTRL + P",   exec(grimblast .. " copysave screen --notify"), { description = "Screenshot all monitors" })
-bind("SUPER + ALT + P",    exec(grimblast .. " copysave active --notify"), { description = "Screenshot window" })
--- Enter copies and saves next to the other screenshots, in grimblast's file name format
-bind("SUPER + CTRL + SHIFT + P", exec(grimblast .. [[ --freeze save area - | satty --filename - --copy-command wl-copy --early-exit --actions-on-enter save-to-clipboard,save-to-file,exit --output-filename "$HOME/Pictures/%Y-%m-%dT%H:%M:%S,%f%:z.png"]]), { description = "Screenshot area and annotate" })
--- Cancelling the selection makes tesseract fail, so the clipboard keeps what it had
-bind("SUPER + ALT + SHIFT + P", exec([[text=$(]] .. grimblast .. [[ --freeze save area - | tesseract - - -l eng+por) && [ -n "$text" ] && wl-copy -- "$text" && notify-send -a OCR "Text copied" "$text"]]), { description = "Copy text from screen area (OCR)" })
+bind("SUPER + SHIFT + P",  exec("$HOME/.local/bin/screenshot"), { description = "Screenshot menu (window, monitor, annotate, copy text...)" })
 
 -- Screen recording binds (press again to stop, quick binds record pc audio)
 bind("SUPER + SHIFT + R",  exec(wfrecord .. " area"), { description = "Record area (again to stop)" })

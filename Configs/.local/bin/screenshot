@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+## Screenshot picker (Super+Shift+P), like `wf-record menu`. Super+P skips it and
+## copies and saves an area. Files land where grimblast saves (~/Pictures).
+
+GRIMBLAST="$HOME/.local/bin/grimblast"
+
+CHOICE="$(printf '%s\n' 'Area' 'Window' 'Monitor' 'All monitors' 'Annotate area' 'Copy text from area' \
+    | rofi -dmenu -i -p 'Screenshot')" || exit 0
+sleep 0.3 # rofi fades out; capturing sooner puts it in the picture
+
+case "$CHOICE" in
+    'Area') exec "$GRIMBLAST" copysave area --notify --freeze ;;
+    'Window') exec "$GRIMBLAST" copysave active --notify ;;
+    'Monitor') exec "$GRIMBLAST" copysave output --notify ;;
+    'All monitors') exec "$GRIMBLAST" copysave screen --notify ;;
+    'Annotate area')
+        # Enter copies and saves, named like grimblast's files
+        "$GRIMBLAST" --freeze save area - | satty --filename - --copy-command wl-copy --early-exit \
+            --actions-on-enter save-to-clipboard,save-to-file,exit \
+            --output-filename "$(xdg-user-dir PICTURES)/%Y-%m-%dT%H:%M:%S,%f%:z.png"
+        ;;
+    'Copy text from area')
+        # A cancelled selection makes tesseract fail, so the clipboard keeps what it had
+        TEXT="$("$GRIMBLAST" --freeze save area - | tesseract - - -l eng+por 2> /dev/null)" || exit 0
+        [ -n "$TEXT" ] || exit 0
+        wl-copy -- "$TEXT"
+        notify-send -a OCR "Text copied" "$TEXT"
+        ;;
+esac
