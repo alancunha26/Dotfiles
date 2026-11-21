@@ -261,7 +261,7 @@ cmd_status() {
     elif auto_on; then
         text=󰅟 class=on tip="Automatic drive backups: on"
     else
-        text=󰅟 class=off tip="Automatic drive backups: off"
+        text=󰅤 class=off tip="Automatic drive backups: off"
     fi
     [ "$result" = failed ] && class="$class failed" tip="$tip\nThe last backup failed (journalctl --user -u drive-backup)"
     tip="$tip\nLast backup: ${when:-never}\nClick to turn automatic backups on or off"
