@@ -756,7 +756,7 @@ step_apps() {
   fi
 
   local name what cmd
-  while IFS=$'\x1f' read -r name what cmd; do note "$name: $what${cmd:+. Run: $cmd}"; done < <(mail_todo)
+  while IFS=$'\x1f' read -r name what cmd; do note "$name: $what${cmd:+. Run: $cmd}"; done < <(mail_todo; backup_todo)
 }
 
 # Mail accounts can't come from the repo: Bridge keeps its login in the keyring and makes a new
@@ -773,6 +773,21 @@ mail_todo() {
       "systemctl --user stop protonmail-bridge && protonmail-bridge-core --cli; systemctl --user start protonmail-bridge"
   grep -qs 'mail\.server\.[^"]*\.hostname", "outlook\.office365\.com"' "$prefs" ||
     printf '%s\x1f%s\x1f%s\n' "Outlook" "turn on IMAP in outlook.com settings, then add the account in Betterbird and sign in with OAuth2" ""
+  return 0
+}
+
+# drive-backup's logins can't come from the repo either: the proton-drive CLI keeps its session
+# in the keyring (Bun's libsecret schema, com.oven-sh.bun.Secret) and rclone keeps the Google
+# token in ~/.config/rclone/rclone.conf. Same line format as mail_todo; both checks are local.
+backup_todo() {
+  have drive-backup || return 0
+  if have proton-drive && ! secret-tool search --all xdg:schema com.oven-sh.bun.Secret 2>/dev/null | grep -q .; then
+    printf '%s\x1f%s\x1f%s\n' "Proton Drive" "log in for drive-backup (a browser sign-in)" "proton-drive auth login"
+  fi
+  if have rclone && ! rclone listremotes 2>/dev/null | grep -qx 'gdrive:'; then
+    printf '%s\x1f%s\x1f%s\n' "Google Drive" \
+      "add an rclone remote named gdrive for drive-backup, ideally with your own client ID (README, Drive backups)" "rclone config"
+  fi
   return 0
 }
 
@@ -945,7 +960,7 @@ check_collect() {
   updates=$((updates + ${#miss[@]} + ${#migr[@]} + ${#stale[@]} + ${#etc_new[@]}))
 
   # Things that need a decision: `dots update` alone won't resolve them
-  local unl orph prov bad drift pacnew mail
+  local unl orph prov bad drift pacnew mail backup
   mapfile -t unl < <(unlisted)
   mapfile -t orph < <(orphans)
   mapfile -t prov < <(default_providers | awk '{ print $1 " -> " $2 }')
@@ -953,7 +968,8 @@ check_collect() {
   mapfile -t drift < <(etc_drift changed)
   mapfile -t pacnew < <(pacnew_files)
   mapfile -t mail < <(mail_todo)
-  attention=$((${#unl[@]} + ${#orph[@]} + ${#prov[@]} + ${#bad[@]} + ${#drift[@]} + ${#pacnew[@]} + ${#mail[@]}))
+  mapfile -t backup < <(backup_todo)
+  attention=$((${#unl[@]} + ${#orph[@]} + ${#prov[@]} + ${#bad[@]} + ${#drift[@]} + ${#pacnew[@]} + ${#mail[@]} + ${#backup[@]}))
 
   mv -f "$rows" "$CHECK_DIR/upstream"
   mv -f "$CHECK_DIR/packages.tmp" "$CHECK_DIR/packages"
@@ -977,7 +993,7 @@ term_size() { { stty size </dev/tty; } 2>/dev/null || echo 24 100; }
 
 # This machine against the repo, as status rows (see draw_section); computed live, not cached.
 machine_rows() {
-  local miss unl orph prov bad stale etc_new drift pacnew migr mail state name what cmd parts
+  local miss unl orph prov bad stale etc_new drift pacnew migr mail backup state name what cmd parts
   r() { local IFS=$'\x1f'; printf '%s\n' "$*"; } # kind state label text
   mapfile -t miss < <(missing)
   mapfile -t unl < <(unlisted)
@@ -989,6 +1005,7 @@ machine_rows() {
   mapfile -t drift < <(etc_drift changed)
   mapfile -t pacnew < <(pacnew_files)
   mapfile -t mail < <(mail_todo)
+  mapfile -t backup < <(backup_todo)
 
   parts="$(listed | wc -l) listed"
   if ((${#miss[@]} + ${#unl[@]} + ${#orph[@]} + ${#prov[@]} == 0)); then
@@ -1053,14 +1070,28 @@ machine_rows() {
     fi
   fi
 
-  if ! have betterbird; then return 0; fi
-  if ((${#mail[@]} == 0)); then
-    r row ok Mail "accounts set up"
+  if have betterbird; then
+    if ((${#mail[@]} == 0)); then
+      r row ok Mail "accounts set up"
+    else
+      r row warn Mail "$(plural ${#mail[@]} account) not set up"
+      todo_rows "${mail[@]}"
+    fi
+  fi
+
+  if ! have drive-backup; then return 0; fi
+  if ((${#backup[@]} == 0)); then
+    r row ok Backups "Proton and Google logged in"
     return 0
   fi
-  r row warn Mail "$(plural ${#mail[@]} account) not set up"
-  for name in "${mail[@]}"; do
-    IFS=$'\x1f' read -r name what cmd <<<"$name"
+  r row warn Backups "$(plural ${#backup[@]} login) missing"
+  todo_rows "${backup[@]}"
+}
+
+todo_rows() { # "name<US>what<US>command" lines from mail_todo/backup_todo as sub rows
+  local line name what cmd
+  for line in "$@"; do
+    IFS=$'\x1f' read -r name what cmd <<<"$line"
     r sub "" "$name" "$what"
     if [[ -n $cmd ]]; then r cmd "" "" "$cmd"; fi
   done
