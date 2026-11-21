@@ -84,7 +84,7 @@ REAL_DIRS=(.config .config/cliamp .config/gtk-4.0 .config/systemd .config/system
 SYSTEM_SERVICES=(NetworkManager.service lactd.service fstrim.timer reflector.timer paccache.timer systemd-oomd.service)
 DISPLAY_MANAGER=ly@tty2.service # replaces the getty on the same tty
 USER_SERVICES=(waybar.service hyprpolkitagent.service hyprpaper.service hypridle.service hyprsunset.service dots-check.timer
-  protonmail-bridge.service)
+  protonmail-bridge.service drive-backup.timer)
 
 ZSH_PLUGINS=(https://github.com/zsh-users/zsh-autosuggestions https://github.com/jeffreytse/zsh-vi-mode)
 NPM_GLOBALS=(yarn pnpm short-unique-id)

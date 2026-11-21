@@ -248,6 +248,33 @@ window#waybar > box {
   opacity: 0.7;
 }
 
+/* drive backups: blue while automatic backups are on, pulsing during a backup, red after a failure */
+#custom-drive-backup {
+  margin-right: 4px;
+  margin-left: 8px;
+  min-width: 18px;
+  font-size: 16px;
+  color: @foreground;
+  transition: all 0.15s ease-in-out;
+}
+
+#custom-drive-backup.on,
+#custom-drive-backup.running {
+  color: @color4;
+}
+
+#custom-drive-backup.running {
+  animation: recording-blink 1s ease-in-out infinite alternate;
+}
+
+#custom-drive-backup.failed {
+  color: @color1;
+}
+
+#custom-drive-backup:hover {
+  opacity: 0.7;
+}
+
 /* yellow while the screen is warm, like caffeine while it's on */
 /* the moon glyph sits 1px below the other icons; the bottom padding lifts it */
 #custom-nightlight {

@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the Expansion drive to Proton and Google when one is due (drive-backup check)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/drive-backup check
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle

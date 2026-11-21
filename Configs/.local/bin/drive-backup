@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+## Encrypted backups of the external drive labelled $LABEL to Proton Drive and Google Drive.
+## Each backup is one dated folder: the whole drive as tar | zstd | age, split into 4 GiB parts,
+## plus MANIFEST.sha256 and RESTORE.txt. Only the public key is needed to back up; the private
+## key (kept in Proton Pass and on paper) is only needed to restore.
+## Usage:
+##   drive-backup now [--exclude PATTERN]... [--bwlimit RATE] [--source DIR] [--target T]... [--keep-staging]
+##   drive-backup restore TARGET BACKUP DIR --identity KEYFILE   (TARGET as in TARGETS, BACKUP a folder name)
+##   drive-backup list [TARGET]
+##   drive-backup auto on|off|toggle     automatic backups (off until turned on): an hourly check runs one
+##                                       when $LABEL is plugged in and the last is older than AUTO_DAYS
+##   drive-backup check                  what the timer runs
+##   drive-backup status                 waybar module (custom/drive-backup, signal 10)
+## Targets: "proton:/my-files/..." uses the proton-drive CLI (log in once with `proton-drive auth login`);
+## "rclone:REMOTE:path" uses rclone (`rclone config` once). Any rclone path works, a local folder too.
+set -euo pipefail
+
+LABEL=Expansion
+TARGETS=("proton:/my-files/Backups/Expansion" "rclone:gdrive:Backups/Expansion")
+declare -A KEEP=([proton]=2 [rclone]=3)
+EXCLUDES=("System Volume Information" ".Trash-*")
+PART_SIZE=${DRIVE_BACKUP_PART_SIZE:-4G}
+AUTO_DAYS=30
+# rclone counts bytes: 36M is about 300 Mbit/s of a 400 Mbit/s uplink. The proton CLI has no limit.
+AUTO_BWLIMIT=36M
+
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/drive-backup"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/drive-backup"
+STAGING="${XDG_CACHE_HOME:-$HOME/.cache}/drive-backup"
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/drive-backup.lock"
+DEVICE=/dev/disk/by-label/$LABEL
+PREFIX=expansion.tar.zst.age.part-
+
+say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+die() { printf 'drive-backup: %s\n' "$*" >&2; exit 1; }
+notify() { notify-send -a drive-backup "$@" 2> /dev/null || true; }
+refresh_bar() { pkill -RTMIN+10 -x waybar 2> /dev/null || true; }
+
+kind() { printf '%s' "${1%%:*}"; }
+where() { printf '%s' "${1#*:}"; }
+
+remote_dirs() {
+    case $(kind "$1") in
+        proton) proton-drive filesystem list -t folder --json "$(where "$1")" 2> /dev/null | jq -r '.[].name' ;;
+        rclone) rclone lsf --dirs-only "$(where "$1")" 2> /dev/null | sed 's:/$::' ;;
+    esac | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$' | sort || true
+}
+
+remote_remove() {
+    local t=$1 name=$2
+    case $(kind "$t") in
+        proton)
+            proton-drive filesystem trash "$(where "$t")/$name"
+            proton-drive filesystem delete "$(where "$t")/$name"
+            ;;
+        rclone) rclone purge "$(where "$t")/$name" ;;
+    esac
+}
+
+prune() {
+    local t=$1 keep=$2 old
+    mapfile -t old < <(remote_dirs "$t" | head -n "-$keep")
+    for name in "${old[@]}"; do
+        say "Removing old backup $name from $t"
+        remote_remove "$t" "$name"
+    done
+}
+
+upload() {
+    local t=$1 dir=$2 bw=$3 name
+    name=$(basename "$dir")
+    case $(kind "$t") in
+        proton)
+            proton_mkdirs "$(where "$t")"
+            proton-drive filesystem upload -f replace -d merge -t "$dir" "$(where "$t")"
+            ;;
+        rclone)
+            local opts=(--transfers 4)
+            [ -n "$bw" ] && opts+=(--bwlimit "$bw")
+            [ -t 1 ] && opts+=(--progress)
+            rclone copy "${opts[@]}" "$dir" "$(where "$t")/$name"
+            rclone check --one-way "$dir" "$(where "$t")/$name"
+            ;;
+    esac
+}
+
+verify_sizes() {
+    local t=$1 dir=$2 name f want got
+    name=$(basename "$dir")
+    [ "$(kind "$t")" = proton ] || return 0
+    for f in "$dir"/*; do
+        want=$(stat -c %s "$f")
+        got=$(proton-drive filesystem info --json "$(where "$t")/$name/$(basename "$f")" | jq -r '.size // .activeRevision.claimedSize // empty')
+        [ "$got" = "$want" ] || die "$t: $(basename "$f") is ${got:-missing} bytes, expected $want"
+    done
+}
+
+on_exit() {
+    local rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    echo failed > "$STATE/last-result"
+    date +%s > "$STATE/last-attempt"
+    unmount_source
+    refresh_bar
+    notify -u critical "Drive backup failed" "Run drive-backup now to try again (journalctl --user -u drive-backup for the timer's runs)"
+}
+
+proton_mkdirs() {
+    local path=$1 parent=/my-files part
+    for part in $(tr '/' ' ' <<< "${path#/my-files/}"); do
+        proton-drive filesystem info "$parent/$part" > /dev/null 2>&1 || proton-drive filesystem create-folder "$parent" "$part"
+        parent=$parent/$part
+    done
+}
+
+mount_source() {
+    [ -e "$DEVICE" ] || return 1
+    if [ -z "$(findmnt -no TARGET "$DEVICE" | head -1)" ]; then
+        udisksctl mount -b "$DEVICE" --no-user-interaction > /dev/null
+        MOUNTED_BY_US=1
+    fi
+    findmnt -no TARGET "$DEVICE" | head -1
+}
+
+unmount_source() {
+    if [ -n "${MOUNTED_BY_US:-}" ]; then udisksctl unmount -b "$DEVICE" --no-user-interaction > /dev/null || true; fi
+}
+
+write_restore_txt() {
+    cat > "$1/RESTORE.txt" << EOF
+Backup of the drive "$LABEL", made $(date '+%F %R') by drive-backup (alancunha26/Dotfiles).
+The parts are one stream: tar, compressed with zstd, encrypted with age.
+
+1. Download this whole folder.
+2. sha256sum -c MANIFEST.sha256
+3. cat ${PREFIX}* | age -d -i KEYFILE | zstd -d | tar -x -C TARGET_DIR
+   KEYFILE holds the private key (AGE-SECRET-KEY-...), saved in Proton Pass and on paper.
+Or, with the dotfiles installed: drive-backup restore TARGET $(basename "$1") TARGET_DIR --identity KEYFILE
+EOF
+}
+
+cmd_now() {
+    local src='' bw='' keep_staging='' targets=() excludes=("${EXCLUDES[@]}")
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --exclude) excludes+=("${2:?--exclude needs a pattern}"); shift ;;
+            --bwlimit) bw=${2:?--bwlimit needs a rate}; shift ;;
+            --source) src=${2:?--source needs a folder}; shift ;;
+            --target) targets+=("${2:?--target needs a target}"); shift ;;
+            --keep-staging) keep_staging=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    [ ${#targets[@]} -gt 0 ] || targets=("${TARGETS[@]}")
+    [ -s "$CONF/recipients.txt" ] || die "no public key in $CONF/recipients.txt (run age-keygen, see the README)"
+    for c in tar zstd age split sha256sum; do command -v "$c" > /dev/null || die "$c is not installed"; done
+
+    exec 9> "$LOCK"
+    flock -n 9 || die "a backup is already running"
+    if [ -z "$src" ]; then src=$(mount_source) || die "the $LABEL drive isn't plugged in"; fi
+    [ -d "$src" ] || die "$src is not a folder"
+
+    local name dir used free
+    name=$(date +%F_%H%M%S)
+    dir="$STAGING/$name"
+    # a failed run leaves its parts behind and a new run starts over, so they only take space
+    rm -rf "${STAGING:?}"/*
+    mkdir -p "$STATE" "$dir"
+    trap on_exit EXIT
+    echo running > "$STATE/last-result"
+    refresh_bar
+
+    local dux=()
+    for e in "${excludes[@]}"; do dux+=(--exclude="$e"); done
+    used=$(du -sb "${dux[@]}" "$src" 2> /dev/null | cut -f1 || echo 0)
+    free=$(df -B1 --output=avail "$STAGING" | tail -1)
+    [ "$used" -lt "$free" ] || die "not enough space in $STAGING: need $used bytes, $free free"
+
+    say "Packing $src into $dir"
+    local tarx=()
+    for e in "${excludes[@]}"; do tarx+=(--exclude="$e"); done
+    nice -n 19 ionice -c 3 tar -C "$src" "${tarx[@]}" -cf - . \
+        | nice -n 19 zstd -q -T0 -3 \
+        | nice -n 19 age -R "$CONF/recipients.txt" \
+        | split -b "$PART_SIZE" -d -a 4 - "$dir/$PREFIX"
+    (cd "$dir" && sha256sum "$PREFIX"* > MANIFEST.sha256)
+    write_restore_txt "$dir"
+    unmount_source
+    say "Packed $(du -sh "$dir" | cut -f1) in $(find "$dir" -name "$PREFIX*" | wc -l) parts"
+
+    for t in "${targets[@]}"; do
+        # Proton has room for fewer copies: drop the oldest before uploading, Google keeps its copies meanwhile
+        if [ "$(kind "$t")" = proton ]; then prune "$t" $((KEEP[proton] - 1)); fi
+        say "Uploading to $t"
+        upload "$t" "$dir" "$bw"
+        verify_sizes "$t" "$dir"
+        prune "$t" "${KEEP[$(kind "$t")]}"
+    done
+
+    [ -n "$keep_staging" ] || rm -r "$dir"
+    trap - EXIT
+    echo ok > "$STATE/last-result"
+    date +%s > "$STATE/last-success"
+    date +%s > "$STATE/last-attempt"
+    refresh_bar
+    notify "Drive backup done" "$name uploaded to ${#targets[@]} target(s)"
+    say "Done: $name"
+}
+
+cmd_restore() {
+    local t=${1:?target} name=${2:?backup name} out=${3:?target folder} key=''
+    shift 3
+    [ "${1:-}" = --identity ] && key=${2:-}
+    [ -r "$key" ] || die "--identity KEYFILE is required (the AGE-SECRET-KEY file)"
+    local dl="$out/.drive-backup-download"
+    mkdir -p "$dl"
+    say "Downloading $name from $t"
+    case $(kind "$t") in
+        proton) proton-drive filesystem download -f replace -d merge "$(where "$t")/$name" "$dl" ;;
+        rclone) rclone copy "$(where "$t")/$name" "$dl/$name" ;;
+    esac
+    (cd "$dl/$name" && sha256sum -c --quiet MANIFEST.sha256)
+    say "Unpacking into $out"
+    cat "$dl/$name/$PREFIX"* | age -d -i "$key" | zstd -d -q | tar -x -C "$out"
+    rm -r "$dl"
+    say "Restored $name into $out"
+}
+
+# The switch is a file, not the timer's enabled state: disabling a unit linked from the dotfiles
+# also deletes its link. drive-backup.timer stays enabled (dots USER_SERVICES) and check reads this.
+auto_on() { [ "$(cat "$STATE/auto" 2> /dev/null)" = on ]; }
+
+cmd_auto() {
+    mkdir -p "$STATE"
+    case ${1:-} in
+        on | off) echo "$1" > "$STATE/auto" ;;
+        toggle) if auto_on; then cmd_auto off; else cmd_auto on; fi ;;
+        *) die "usage: drive-backup auto on|off|toggle" ;;
+    esac
+    refresh_bar
+}
+
+cmd_check() {
+    auto_on || exit 0
+    [ -s "$CONF/recipients.txt" ] || exit 0
+    local last
+    last=$(cat "$STATE/last-success" 2> /dev/null || echo 0)
+    [ $(($(date +%s) - last)) -ge $((AUTO_DAYS * 86400)) ] || exit 0
+    [ -e "$DEVICE" ] || exit 0
+    cmd_now --bwlimit "$AUTO_BWLIMIT"
+}
+
+cmd_status() {
+    local result last when text class tip
+    result=$(cat "$STATE/last-result" 2> /dev/null || echo none)
+    last=$(cat "$STATE/last-success" 2> /dev/null || echo '')
+    when=${last:+$(date -d "@$last" '+%F')}
+    if [ "$result" = running ] && ! flock -n "$LOCK" true 2> /dev/null; then
+        text=󰅧 class=running tip="Backing up $LABEL now"
+    elif auto_on; then
+        text=󰅟 class=on tip="Automatic drive backups: on"
+    else
+        text=󰅟 class=off tip="Automatic drive backups: off"
+    fi
+    [ "$result" = failed ] && class="$class failed" tip="$tip\nThe last backup failed (journalctl --user -u drive-backup)"
+    tip="$tip\nLast backup: ${when:-never}\nClick to turn automatic backups on or off"
+    printf '{"text": "%s", "class": "%s", "tooltip": "%s"}\n' "$text" "$class" "$tip"
+}
+
+cmd_list() {
+    local ts=("${@}")
+    [ ${#ts[@]} -gt 0 ] || ts=("${TARGETS[@]}")
+    for t in "${ts[@]}"; do
+        printf '%s\n' "$t"
+        remote_dirs "$t" | sed 's/^/  /'
+    done
+}
+
+case ${1:-} in
+    now) shift; cmd_now "$@" ;;
+    restore) shift; cmd_restore "$@" ;;
+    list) shift; cmd_list "$@" ;;
+    auto) shift; cmd_auto "$@" ;;
+    check) cmd_check ;;
+    status) cmd_status ;;
+    *) sed -n 's/^## \{0,1\}//p' "$0" | sed -n '1,/^$/p'; exit 1 ;;
+esac

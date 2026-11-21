@@ -12,3 +12,6 @@ python                       # builds the T3 Code theme (Configs/.t3/userdata/th
 discord-chat-exporter-gui    # Exports Discord chat logs to a file - GUI
 betterbird-bin               # Mail client (Thunderbird fork)
 protonmail-bridge-core       # Local IMAP/SMTP for Proton Mail (protonmail-bridge.service; no Qt GUI)
+age                          # Encrypts drive-backup archives (only the public key is needed to back up)
+rclone                       # drive-backup's Google Drive upload
+proton-drive-cli-bin         # Official Proton Drive CLI, drive-backup's Proton upload (log in with proton-drive auth login)
