@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-## Backs up an external drive to Proton Drive and Google Drive. Clicking the cloud on the bar opens
-## the menu: back up, pick the drive, turn each provider and its encryption on or off. The choices
-## are saved in ~/.local/state/drive-backup/settings.
-## Each backup is one dated folder, Backups/<drive label>/<date>: the whole drive as tar | zstd in
+## Backs up an external drive (or any folder) to Proton Drive and Google Drive. Clicking the cloud on
+## the bar opens the menu: back up a drive or folder, settings (providers, encryption, where to pack,
+## skipped folders), and the backups in the cloud. Choices are saved in
+## ~/.local/state/drive-backup/settings.
+## Each backup is one dated folder, Backups/<drive label or folder name>/<date>: all of it as tar | zstd in
 ## 4 GiB parts, plus MANIFEST.sha256 and RESTORE.txt. The parts are packed on this PC
 ## (~/.cache/drive-backup) or, set in the menu, on the drive itself (.drive-backup, left out of the
 ## backup). For a provider set to encrypt, every part is
@@ -15,7 +16,7 @@
 ##   drive-backup now [--exclude PATTERN]... [--bwlimit RATE] [--source DIR]
 ##   drive-backup exclude [--remove] [PATTERN]   folders every backup skips (no PATTERN: the list)
 ##   drive-backup list
-##   drive-backup restore proton|google BACKUP DIR [--identity KEYFILE] [--drive LABEL]
+##   drive-backup restore proton|google BACKUP DIR [--identity KEYFILE] [--drive NAME]   (NAME: Backups/NAME)
 ##   drive-backup providers              the providers turned on
 ##   drive-backup status                 waybar module (custom/drive-backup, signal 10)
 ## DRIVE_BACKUP_PROTON_ROOT and DRIVE_BACKUP_GOOGLE_ROOT replace /my-files/Backups and gdrive:Backups
@@ -25,7 +26,7 @@ set -euo pipefail
 PROVIDERS=(proton google)
 declare -A TITLE=([proton]="Proton Drive" [google]="Google Drive")
 # Google stays off until its rclone remote is set up (README, Drive backups)
-declare -A DEFAULTS=([drive]=Expansion [proton]=on [proton_encrypt]=off [google]=off [google_encrypt]=on [pack_on]=pc)
+declare -A DEFAULTS=([source]=drive:Expansion [proton]=on [proton_encrypt]=off [google]=off [google_encrypt]=on [pack_on]=pc)
 EXCLUDES=("System Volume Information" ".Trash-*")
 PART_SIZE=${DRIVE_BACKUP_PART_SIZE:-4G}
 # rclone counts bytes: 36M is about 300 Mbit/s of a 400 Mbit/s uplink. The proton CLI has no limit.
@@ -79,13 +80,24 @@ titles() {
 
 running() { ! flock -n "$LOCK" true 2> /dev/null; }
 
+# What to back up: "drive:LABEL" (a drive, found by its label) or "folder:PATH". LABEL also names its
+# folder in the cloud, Backups/LABEL: the drive's label, or the folder's own name.
+load_source() {
+    local s
+    s=$(setting source)
+    KIND=${s%%:*} WHAT=${s#*:}
+    if [ "$KIND" = folder ]; then LABEL=${WHAT##*/}; else LABEL=$WHAT; fi
+}
+
+available() { if [ "$KIND" = folder ]; then [ -d "$WHAT" ]; else [ -n "$(device "$WHAT")" ]; fi; }
+
 device() { lsblk -lJpo PATH,LABEL | jq -r --arg l "$1" '.blockdevices[] | select(.label == $l) | .path' | head -1; }
 
-# labelled partitions on USB drives; the EFI one on the Expansion drive is the factory's
-drives() { lsblk -lJo LABEL,HOTPLUG,SIZE | jq -r '.blockdevices[] | select(.hotplug and .label != null and .label != "EFI") | "\(.label)\t\(.size)"'; }
+# labelled partitions on USB drives (the EFI one on the Expansion drive is the factory's): label, size, used
+drives() { lsblk -lJbo LABEL,HOTPLUG,SIZE,FSUSED | jq -r '.blockdevices[] | select(.hotplug and .label != null and .label != "EFI") | "\(.label)\t\(.size)\t\(.fsused // "")"'; }
 
 mount_source() {
-    DEV=$(device "$LABEL")
+    DEV=$(device "$WHAT")
     [ -n "$DEV" ] || return 1
     if [ -z "$(findmnt -no TARGET "$DEV" | head -1)" ]; then
         udisksctl mount -b "$DEV" --no-user-interaction > /dev/null
@@ -261,7 +273,7 @@ describe() {
         unpack="cat ${PREFIX}* | zstd -d | tar -x -C TARGET_DIR"
     fi
     cat > "$dir/RESTORE.txt" << EOF
-Backup of the drive "$LABEL", made $(date '+%F %R') by drive-backup (github.com/alancunha26/Dotfiles).
+Backup of "$LABEL", made $(date '+%F %R') by drive-backup (github.com/alancunha26/Dotfiles).
 The parts are one stream: $how.
 
 1. Download this whole folder.
@@ -303,7 +315,7 @@ on_exit() {
     fi
     if [ -e "$STATE/cancelled" ]; then
         echo cancelled > "$STATE/last-result"
-        notify "Drive backup cancelled" "$LABEL wasn't backed up"
+        notify "Drive backup cancelled" "$LABEL wasn't backed up. What was uploaded stays, and the next backup continues it."
     else
         echo failed > "$STATE/last-result"
         [ -s "$STATE/error" ] || printf '%s failed\n' "$step" > "$STATE/error"
@@ -325,7 +337,7 @@ cmd_now() {
         esac
         shift
     done
-    LABEL=$(setting drive)
+    load_source
     for p in $(enabled); do
         if [ "$(setting "${p}_encrypt")" = on ]; then secret+=("$p"); else plain+=("$p"); fi
     done
@@ -344,6 +356,7 @@ cmd_now() {
     trap 'touch "$STATE/cancelled"; exit 130' INT TERM
     echo running > "$STATE/last-result"
     phase "Starting"
+    if [ -z "$SRC" ] && [ "$KIND" = folder ]; then SRC=$WHAT; fi
     if [ -z "$SRC" ]; then mount_source || die "$LABEL isn't plugged in"; fi
     [ -d "$SRC" ] || die "$SRC is not a folder"
 
@@ -387,18 +400,23 @@ cmd_now() {
 
     echo ok > "$STATE/last-result"
     date +%s > "$STATE/last-success"
+    # for the menu's header and its time estimate
+    printf '%s\n' "$LABEL" > "$STATE/last-label"
+    titles > "$STATE/last-to"
+    du -sb "$DIR" | cut -f1 > "$STATE/last-size"
+    printf '%s %s\n' "$used" "$SECONDS" > "$STATE/last-rate"
     notify "Drive backup done" "$LABEL → $(titles)"
     say "Done: $NAME"
 }
 
 cmd_start() {
-    LABEL=$(setting drive)
+    load_source
     if running; then
         notify "A drive backup is already running"
     elif [ -z "$(enabled)" ]; then
-        notify "Nothing to back up to" "Turn on Proton Drive or Google Drive in the menu"
-    elif [ -z "$(device "$LABEL")" ]; then
-        notify "$LABEL isn't plugged in" "Plug it in, or pick another drive in the menu"
+        notify "Nothing to back up to" "Turn on Proton Drive or Google Drive in the menu's Settings"
+    elif ! available; then
+        notify "$LABEL isn't there" "Plug it in, or pick something else in the menu"
     else
         systemctl --user start --no-block "$UNIT"
         notify "Drive backup started" "$LABEL → $(titles). It runs in the background at low priority."
@@ -416,28 +434,241 @@ cmd_cancel() {
     fi
 }
 
-pick_drive() {
-    local rows=() labels=() l size i
-    while IFS=$'\t' read -r l size; do
-        labels+=("$l")
-        rows+=("󰋊  $l · $size")
-    done < <(drives)
-    if [ ${#rows[@]} -eq 0 ]; then
-        notify "No external drive is plugged in"
-        return 0
-    fi
-    i=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -format i -p '󰋊') || return 0
-    set_setting drive "${labels[$i]}"
-}
+# ---- The menu (rofi). Every screen explains itself in its header line, and Esc goes back a screen.
 
+esc() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<< "$1"; }
+dim() { printf "<span alpha='55%%'>%s</span>" "$(esc "$1")"; }
+hsize() { numfmt --to=si --round=nearest --format='%.0f' "$1" | unit; }
+# numfmt's 313G as 313 GB, a bare number as bytes
+unit() { sed 's/\([0-9]\)\([KMGTP]\)$/\1 \2B/; s/\([0-9]\)$/\1 B/'; }
+free_in() { df -B1 --output=avail "$1" 2> /dev/null | tail -1 | tr -d ' '; }
 box() { if [ "$(setting "$1")" = on ]; then printf '󰄲'; else printf '󰄱'; fi; }
 
-provider_menu() {
-    local p=$1 i=0
+# ask PROMPT HEADER SELECTED ACTIVE ROW...: prints the index picked, fails on Esc
+ask() {
+    local prompt=$1 header=$2 selected=$3 active=$4
+    shift 4
+    local args=(-dmenu -i -format i -markup-rows -no-custom -l "$#" -p "$prompt" -mesg "$header" -selected-row "${selected:-0}")
+    if [ -n "$active" ]; then args+=(-a "$active"); fi
+    printf '%s\n' "$@" | rofi "${args[@]}"
+}
+
+# bytes in use, or nothing when that isn't quick to tell (a drive that isn't mounted)
+source_size() {
+    local mnt
+    if [ "$KIND" = folder ]; then
+        timeout 10 du -sb "$WHAT" 2> /dev/null | cut -f1 || true
+    else
+        mnt=$(findmnt -no TARGET "$(device "$WHAT")" 2> /dev/null | head -1 || true)
+        if [ -n "$mnt" ]; then df -B1 --output=used "$mnt" | tail -1 | tr -d ' '; fi
+    fi
+}
+
+# where the parts wait: this PC, or what's being backed up (a drive's mount point or the folder)
+pack_dir() {
+    if [ "$(setting pack_on)" != drive ]; then
+        printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}"
+    elif [ "$KIND" = folder ]; then
+        printf '%s' "$WHAT"
+    else
+        findmnt -no TARGET "$(device "$WHAT")" 2> /dev/null | head -1 || true
+    fi
+}
+
+menu_header() {
+    local result last
+    if running; then
+        printf 'Backing up %s: %s' "$(esc "$LABEL")" "$(esc "$(step)")"
+        return 0
+    fi
+    result=$(cat "$STATE/last-result" 2> /dev/null || echo none)
+    last=$(cat "$STATE/last-success" 2> /dev/null || true)
+    if [ "$result" = failed ]; then
+        printf 'The last backup failed: %s' "$(esc "$(cat "$STATE/error" 2> /dev/null)")"
+    elif [ -n "$last" ]; then
+        printf 'Last backup %s: %s, %s on %s' "$(date -d "@$last" '+%-d %b %H:%M')" \
+            "$(esc "$(cat "$STATE/last-label" 2> /dev/null || echo "$LABEL")")" \
+            "$(hsize "$(cat "$STATE/last-size" 2> /dev/null || echo 0)")" \
+            "$(esc "$(cat "$STATE/last-to" 2> /dev/null || titles)")"
+    else
+        printf 'No backup yet'
+    fi
+}
+
+cmd_menu() {
+    local i=0 rows
     while :; do
-        i=$(printf '%s\n' "$(box "$p")  Back up to ${TITLE[$p]}" \
-            "$(box "${p}_encrypt")  Encrypt (restoring then needs your private key)" \
-            | rofi -dmenu -i -format i -selected-row "$i" -p "${TITLE[$p]}") || return 0
+        load_source
+        if running; then
+            rows=("󰜺  Cancel backup  $(dim "$(step)")")
+        else
+            rows=("󰅟  Back up…  $(dim "a drive or a folder")")
+        fi
+        rows+=("󰒓  Settings  $(dim "providers, encryption, where to pack, skipped folders")" "󰋚  Backups in the cloud")
+        i=$(ask 'Drive backup' "$(menu_header)" "$i" '' "${rows[@]}") || return 0
+        case $i in
+            0) if running; then confirm_cancel && return 0; else backup_flow && return 0; fi ;;
+            1) settings_menu ;;
+            2) cloud_menu ;;
+        esac
+    done
+}
+
+confirm_cancel() {
+    local i
+    i=$(ask 'Cancel' "Cancel the backup of $(esc "$LABEL")? What's uploaded so far stays, and the next backup continues it." 1 '' \
+        "󰜺  Cancel backup" "󰁍  Keep it running") || return 1
+    [ "$i" = 0 ] || return 1
+    cmd_cancel
+}
+
+backup_flow() {
+    while :; do
+        pick_source || return 1
+        confirm_backup && return 0
+    done
+}
+
+pick_source() {
+    local rows=() specs=() l size used i first
+    load_source
+    if [ "$KIND" = folder ]; then
+        first="󰉋  $(esc "$WHAT")  $(dim "folder on this PC")"
+    elif ! available; then
+        first="󰋊  $(esc "$WHAT")  $(dim "not plugged in")"
+    fi
+    if [ -n "${first:-}" ]; then
+        rows+=("$first")
+        specs+=("$(setting source)")
+    fi
+    while IFS=$'\t' read -r l size used; do
+        if [ "drive:$l" = "$(setting source)" ]; then
+            rows=("󰋊  $(esc "$l")  $(dim "$(hsize "$size") drive${used:+, $(hsize "$used") used}")" "${rows[@]}")
+            specs=("drive:$l" "${specs[@]}")
+        else
+            rows+=("󰋊  $(esc "$l")  $(dim "$(hsize "$size") drive${used:+, $(hsize "$used") used}")")
+            specs+=("drive:$l")
+        fi
+    done < <(drives)
+    rows+=("󰉋  A folder on this PC…")
+    specs+=(browse)
+    i=$(ask 'Back up' "What should be backed up? Your last choice is first." 0 0 "${rows[@]}") || return 1
+    if [ "${specs[$i]}" = browse ]; then
+        l=$(browse "$HOME") || return 1
+        set_setting source "folder:$l"
+    else
+        set_setting source "${specs[$i]}"
+    fi
+}
+
+# a folder picker: Enter opens a folder, the first row picks the one you're in
+browse() {
+    local dir=$1 names rows i up
+    while :; do
+        mapfile -t names < <(find "$dir" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' 2> /dev/null | sort -f)
+        rows=("󰄬  Back up this folder  $(dim "$dir")")
+        up=0
+        if [ "$dir" != / ]; then
+            rows+=("󰁝  Up a folder")
+            up=1
+        fi
+        for l in "${names[@]}"; do rows+=("󰉋  $(esc "$l")"); done
+        i=$(ask 'Folder' "Pick the folder to back up. Enter opens a folder; the first row picks the one you're in." 0 '' "${rows[@]}") || return 1
+        if [ "$i" = 0 ]; then
+            printf '%s' "$dir"
+            return 0
+        elif [ "$up" = 1 ] && [ "$i" = 1 ]; then
+            dir=$(dirname "$dir")
+        else
+            dir="${dir%/}/${names[$((i - 1 - up))]}"
+        fi
+    done
+}
+
+confirm_backup() {
+    local size='' free='' rate where='' eta='' problem='' header i p key=''
+    load_source
+    for p in $(enabled); do
+        if [ "$(setting "${p}_encrypt")" = on ]; then key=needed; fi
+    done
+    if ! available; then
+        problem="$(esc "$LABEL") isn't plugged in. Plug it in, or pick something else."
+    elif [ -z "$(enabled)" ]; then
+        problem="No provider is on. Turn on Proton Drive or Google Drive in Settings."
+    elif [ -n "$key" ] && [ ! -s "$CONF/recipients.txt" ]; then
+        problem="Encryption is on, but there's no key yet (README, Drive backups)."
+    fi
+    if [ -z "$problem" ]; then
+        size=$(source_size)
+        free=$(free_in "$(pack_dir)")
+        if [ "$(setting pack_on)" = drive ]; then where="on $(esc "$LABEL") itself"; else where="on this PC"; fi
+        if [ -n "$size" ] && [ -n "$free" ] && [ "$size" -ge "$free" ]; then
+            problem="$(esc "$LABEL") holds $(hsize "$size"), but there's only $(hsize "$free") free to pack it $where. Change Pack on in Settings, or skip some folders."
+        fi
+    fi
+    if [ -n "$problem" ]; then
+        ask 'Back up' "$problem" 0 '' "󰁍  Back" > /dev/null || true
+        return 1
+    fi
+    rate=$(cat "$STATE/last-rate" 2> /dev/null || true)
+    if [ -n "$size" ] && [ -n "$rate" ] && [ "${rate% *}" -gt 0 ]; then
+        eta=$((size * ${rate#* } / ${rate% *} / 60))
+        if [ "$eta" -ge 90 ]; then eta=", about $(((eta + 30) / 60)) h"; else eta=", about $((eta + 1)) min"; fi
+    fi
+    header="Back up <b>$(esc "$LABEL")</b>${size:+ ($(hsize "$size"))} to $(esc "$(titles)")$eta."
+    header+=$'\n'"It's packed $where${free:+ ($(hsize "$free") free)} and runs in the background, so you can keep using the PC."
+    i=$(ask 'Back up' "$header" 0 '' "󰐊  Start backup" "󰁍  Back") || return 1
+    [ "$i" = 0 ] || return 1
+    cmd_start
+}
+
+settings_menu() {
+    local i=0 rows p state where skipped
+    while :; do
+        load_source
+        rows=()
+        for p in "${PROVIDERS[@]}"; do
+            if [ "$(setting "$p")" = off ]; then
+                state=off
+            elif [ "$(setting "${p}_encrypt")" = on ]; then
+                state="on, encrypted"
+            else
+                state="on, not encrypted"
+            fi
+            rows+=("$(box "$p")  ${TITLE[$p]}  $(dim "$state")")
+        done
+        if [ "$(setting pack_on)" = drive ]; then
+            where="on what's being backed up"
+        else
+            where="on this PC, $(hsize "$(free_in "$(pack_dir)")") free"
+        fi
+        rows+=("󰏗  Pack  $(dim "$where")")
+        skipped=$(cmd_exclude | paste -sd, - | sed 's/,/, /g')
+        rows+=("󰈉  Skipped  $(dim "${skipped:-nothing}")")
+        i=$(ask 'Settings' "Select a row to change it. Changes apply from the next backup." "$i" '' "${rows[@]}") || return 0
+        case $i in
+            0) provider_menu proton ;;
+            1) provider_menu google ;;
+            2) pack_menu ;;
+            3) skip_menu ;;
+        esac
+    done
+}
+
+provider_menu() {
+    local p=$1 i=0 header
+    case $p in
+        proton) header="Proton Drive keeps only the latest backup. Proton encrypts everything itself, so encrypting again only adds a key you must keep." ;;
+        google)
+            header="Google Drive keeps only the latest backup. Google can read files that aren't encrypted; restoring encrypted ones needs your private key."
+            if ! rclone listremotes 2> /dev/null | grep -qx 'gdrive:'; then
+                header+=$'\n'"Set it up first: run rclone config (README, Drive backups)."
+            fi
+            ;;
+    esac
+    while :; do
+        i=$(ask "${TITLE[$p]}" "$header" "$i" '' "$(box "$p")  Back up to ${TITLE[$p]}" \
+            "$(box "${p}_encrypt")  Encrypt with your key") || return 0
         case $i in
             0) flip "$p" ;;
             1) flip "${p}_encrypt" ;;
@@ -446,54 +677,99 @@ provider_menu() {
     done
 }
 
-cmd_menu() {
-    local rows acts i=0 p state drive
+pack_menu() {
+    local i active=0
+    if [ "$(setting pack_on)" = drive ]; then active=1; fi
+    i=$(ask 'Pack' "Where the packed copy waits while it uploads; it's deleted afterwards. It needs about as much free space as what you back up." \
+        "$active" "$active" "󰍹  On this PC  $(dim "$(hsize "$(free_in "${XDG_CACHE_HOME:-$HOME/.cache}")") free")" \
+        "󰋊  On what's being backed up  $(dim "when the PC lacks space; slower, one disk reads and writes at once")") || return 0
+    if [ "$i" = 1 ]; then set_setting pack_on drive; else set_setting pack_on pc; fi
+}
+
+skip_menu() {
+    local i ex rows e
     while :; do
-        LABEL=$(setting drive)
-        rows=() acts=()
-        if running; then
-            rows+=("󰜺  Cancel backup · $(step)")
-            acts+=(cancel)
+        mapfile -t ex < <(cmd_exclude)
+        rows=("󰐕  Skip something else…")
+        for e in "${ex[@]}"; do rows+=("󰈉  $(esc "$e")  $(dim "select to back it up again")"); done
+        i=$(ask 'Skipped' "Every backup leaves these out, matched by name at any depth." 0 '' "${rows[@]}") || return 0
+        if [ "$i" = 0 ]; then
+            pick_skip
         else
-            rows+=("󰅟  Back up now · $LABEL → $(titles)")
-            acts+=(start)
+            cmd_exclude --remove "${ex[$((i - 1))]}" > /dev/null
         fi
-        drive=$LABEL
-        if [ -z "$(device "$LABEL")" ]; then drive="$LABEL (not plugged in)"; fi
-        rows+=("󰋊  Drive · $drive")
-        acts+=(drive)
-        if [ "$(setting pack_on)" = drive ]; then
-            rows+=("󰏗  Pack on · the drive")
-        else
-            rows+=("󰏗  Pack on · this PC ($(df -h --output=avail "${XDG_CACHE_HOME:-$HOME/.cache}" | tail -1 | tr -d ' ') free)")
-        fi
-        acts+=(pack_on)
-        for p in "${PROVIDERS[@]}"; do
-            if [ "$(setting "$p")" = off ]; then
-                state=off
-            elif [ "$(setting "${p}_encrypt")" = on ]; then
-                state=encrypted
-            else
-                state="not encrypted"
-            fi
-            rows+=("$(box "$p")  ${TITLE[$p]} · $state")
-            acts+=("$p")
-        done
-        i=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -format i -selected-row "$i" -p '󰅟') || return 0
-        case ${acts[$i]} in
-            start) cmd_start; return 0 ;;
-            cancel) cmd_cancel; return 0 ;;
-            drive) pick_drive; refresh_bar ;;
-            pack_on) if [ "$(setting pack_on)" = drive ]; then set_setting pack_on pc; else set_setting pack_on drive; fi ;;
-            *) provider_menu "${acts[$i]}" ;;
-        esac
     done
+}
+
+# what to leave out, from the top level of what's backed up
+pick_skip() {
+    local root names=() rows=() ex t n i
+    load_source
+    mapfile -t ex < <(cmd_exclude)
+    if [ "$KIND" = folder ]; then root=$WHAT; else root=$(findmnt -no TARGET "$(device "$WHAT")" 2> /dev/null | head -1 || true); fi
+    if [ -z "$root" ] || [ ! -d "$root" ]; then
+        ask 'Skip' "Plug in $(esc "$LABEL") to pick from it." 0 '' "󰁍  Back" > /dev/null || true
+        return 0
+    fi
+    while IFS=$'\t' read -r t n; do
+        if [ "$n" = "System Volume Information" ] || printf '%s\n' "${ex[@]}" | grep -xF -- "$n" > /dev/null; then continue; fi
+        names+=("$n")
+        if [ "$t" = d ]; then rows+=("󰉋  $(esc "$n")"); else rows+=("󰈔  $(esc "$n")"); fi
+    done < <(find "$root" -mindepth 1 -maxdepth 1 -printf '%y\t%f\n' 2> /dev/null | sort -t$'\t' -k1,1 -k2f)
+    [ ${#rows[@]} -gt 0 ] || return 0
+    i=$(ask 'Skip' "Pick what to leave out of $(esc "$LABEL")." 0 '' "${rows[@]}") || return 0
+    cmd_exclude "${names[$i]}" > /dev/null
+}
+
+remote_size() {
+    case $1 in
+        proton) proton-drive filesystem size "$(folder proton)/$2" 2> /dev/null | grep -o 'size: [0-9]*' | grep -o '[0-9]*' || true ;;
+        google) rclone size --json "$(folder google)/$2" 2> /dev/null | jq -r '.bytes' || true ;;
+    esac
+}
+
+remote_encrypted() {
+    case $1 in
+        proton) proton-drive filesystem list --json "$(folder proton)/$2" 2> /dev/null | jq -r '.[].name.value' | grep -q '\.age$' ;;
+        google) rclone lsf "$(folder google)/$2" 2> /dev/null | grep -q '\.age$' ;;
+    esac
+}
+
+cloud_menu() {
+    local rows=() what=() p name size i
+    load_source
+    notify "Looking up the backups of $LABEL…"
+    for p in "${PROVIDERS[@]}"; do
+        for name in $(backups "$p"); do
+            size=$(remote_size "$p" "$name")
+            rows+=("󰅟  ${TITLE[$p]}  $(dim "$(date -d "${name%_*} ${name:11:2}:${name:13:2}" '+%-d %b %Y %H:%M')${size:+, $(hsize "$size")}")")
+            what+=("$p $name")
+        done
+    done
+    if [ ${#rows[@]} -eq 0 ]; then
+        ask 'Backups' "There's no backup of $(esc "$LABEL") in the cloud yet." 0 '' "󰁍  Back" > /dev/null || true
+        return 0
+    fi
+    i=$(ask 'Backups' "The backups of $(esc "$LABEL"). Each provider keeps only the latest. Select one to see how to restore it." 0 '' "${rows[@]}") || return 0
+    restore_menu ${what[$i]}
+}
+
+restore_menu() {
+    local p=$1 name=$2 cmd i
+    cmd="drive-backup restore $p $name TARGET_DIR --drive '$LABEL'"
+    if remote_encrypted "$p" "$name"; then cmd+=" --identity KEYFILE"; fi
+    i=$(ask 'Restore' "Restore into an empty folder or drive, TARGET_DIR, with:"$'\n'"<tt>$(esc "$cmd")</tt>"$'\n'"Or download the folder from ${TITLE[$p]} and follow the RESTORE.txt in it." \
+        0 '' "󰆏  Copy the command" "󰁍  Back") || return 0
+    if [ "$i" = 0 ]; then
+        wl-copy -- "$cmd"
+        notify "Restore command copied" "$cmd"
+    fi
 }
 
 cmd_restore() {
     local p=${1:?proton or google} name=${2:?backup name} out=${3:?target folder} key='' parts f
     shift 3
-    LABEL=$(setting drive)
+    load_source
     while [ $# -gt 0 ]; do
         case $1 in
             --identity) key=${2:?--identity needs the key file}; shift ;;
@@ -537,7 +813,7 @@ cmd_exclude() {
 
 cmd_list() {
     local p
-    LABEL=$(setting drive)
+    load_source
     for p in "${PROVIDERS[@]}"; do
         printf '%s (%s)\n' "${TITLE[$p]}" "$(folder "$p")"
         backups "$p" | sed 's/^/  /'
@@ -546,7 +822,7 @@ cmd_list() {
 
 cmd_status() {
     local result last when days text class='' tip pct
-    LABEL=$(setting drive)
+    load_source
     result=$(cat "$STATE/last-result" 2> /dev/null || echo none)
     last=$(cat "$STATE/last-success" 2> /dev/null || echo '')
     when=never
