@@ -41,7 +41,7 @@ where() { printf '%s' "${1#*:}"; }
 
 remote_dirs() {
     case $(kind "$1") in
-        proton) proton-drive filesystem list -t folder --json "$(where "$1")" 2> /dev/null | jq -r '.[].name' ;;
+        proton) proton-drive filesystem list -t folder --json "$(where "$1")" 2> /dev/null | jq -r '.[].name.value' ;;
         rclone) rclone lsf --dirs-only "$(where "$1")" 2> /dev/null | sed 's:/$::' ;;
     esac | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$' | sort || true
 }
@@ -51,14 +51,15 @@ remote_remove() {
     case $(kind "$t") in
         proton)
             proton-drive filesystem trash "$(where "$t")/$name"
-            proton-drive filesystem delete "$(where "$t")/$name"
+            # a trashed item leaves its folder: delete takes its name under /trash
+            proton-drive filesystem delete "/trash/$name"
             ;;
         rclone) rclone purge "$(where "$t")/$name" ;;
     esac
 }
 
 prune() {
-    local t=$1 keep=$2 old
+    local t=$1 keep=$2 old name
     mapfile -t old < <(remote_dirs "$t" | head -n "-$keep")
     for name in "${old[@]}"; do
         say "Removing old backup $name from $t"
@@ -108,7 +109,7 @@ on_exit() {
 proton_mkdirs() {
     local path=$1 parent=/my-files part
     for part in $(tr '/' ' ' <<< "${path#/my-files/}"); do
-        proton-drive filesystem info "$parent/$part" > /dev/null 2>&1 || proton-drive filesystem create-folder "$parent" "$part"
+        proton-drive filesystem info "$parent/$part" > /dev/null 2>&1 || proton-drive filesystem create-folder "$parent" "$part" > /dev/null
         parent=$parent/$part
     done
 }
@@ -217,7 +218,7 @@ cmd_restore() {
     mkdir -p "$dl"
     say "Downloading $name from $t"
     case $(kind "$t") in
-        proton) proton-drive filesystem download -f replace -d merge "$(where "$t")/$name" "$dl" ;;
+        proton) proton-drive filesystem download -f remove -d merge "$(where "$t")/$name" "$dl" ;;
         rclone) rclone copy "$(where "$t")/$name" "$dl/$name" ;;
     esac
     (cd "$dl/$name" && sha256sum -c --quiet MANIFEST.sha256)
