@@ -146,7 +146,8 @@ Once per machine:
    needs the public key.
 2. `proton-drive auth login` (browser sign-in, the session goes to the keyring).
 3. `rclone config`: a Google Drive remote named `gdrive`, ideally with your own client ID
-   ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id)); the shared one is throttled.
+   ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id)); the shared one is throttled. Then turn
+   Google Drive on in the menu.
 
 Restore with `drive-backup restore proton|google BACKUP DIR` (add `--identity key.txt` for an
 encrypted one), or by hand as described in the `RESTORE.txt` inside every backup.

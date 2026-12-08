@@ -23,7 +23,8 @@ PROVIDERS=(proton google)
 declare -A TITLE=([proton]="Proton Drive" [google]="Google Drive")
 # Proton has 500 GB, room for fewer copies
 declare -A KEEP=([proton]=2 [google]=3)
-declare -A DEFAULTS=([drive]=Expansion [proton]=on [proton_encrypt]=off [google]=on [google_encrypt]=on)
+# Google stays off until its rclone remote is set up (README, Drive backups)
+declare -A DEFAULTS=([drive]=Expansion [proton]=on [proton_encrypt]=off [google]=off [google_encrypt]=on)
 EXCLUDES=("System Volume Information" ".Trash-*")
 PART_SIZE=${DRIVE_BACKUP_PART_SIZE:-4G}
 # rclone counts bytes: 36M is about 300 Mbit/s of a 400 Mbit/s uplink. The proton CLI has no limit.
