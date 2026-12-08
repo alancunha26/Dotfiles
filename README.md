@@ -129,9 +129,11 @@ CPU and GPU, so swap it out on different hardware, or install a subset with
 ### Drive backups
 
 `drive-backup` backs up an external drive (`Expansion` unless you pick another) to Proton Drive
-and Google Drive. Click the cloud on the bar for the menu: back up now, pick the drive, and turn
-each provider and its encryption on or off. A backup runs in the background at low priority, the
-cloud pulses meanwhile and turns red if it fails. Nothing runs on its own.
+and Google Drive. Click the cloud on the bar for the menu: back up now, pick the drive, pack on
+this PC or on the drive itself, and turn each provider and its encryption on or off. A backup runs
+in the background at low priority and the cloud shows how far it is. Nothing runs on its own.
+Upload errors are retried for about an hour, and a failed run's upload isn't lost: the next run
+packs again and skips the parts already uploaded, as long as the drive hasn't changed.
 
 Each backup is one dated folder: the whole drive as `tar | zstd` in 4 GiB parts, with a checksum
 manifest and a `RESTORE.txt`. Each provider keeps only the latest backup: Proton deletes the old
