@@ -16,6 +16,7 @@
 ##   drive-backup now [--exclude PATTERN]... [--bwlimit RATE] [--source DIR]
 ##   drive-backup exclude [--remove] [PATTERN]   folders every backup skips (no PATTERN: the list)
 ##   drive-backup list
+##   drive-backup refresh                update the cloud list the menu shows (~/.local/state/drive-backup/cloud)
 ##   drive-backup restore proton|google BACKUP DIR [--identity KEYFILE] [--drive NAME]   (NAME: Backups/NAME)
 ##   drive-backup providers              the providers turned on
 ##   drive-backup status                 waybar module (custom/drive-backup, signal 10)
@@ -405,6 +406,7 @@ cmd_now() {
     titles > "$STATE/last-to"
     du -sb "$DIR" | cut -f1 > "$STATE/last-size"
     printf '%s %s\n' "$used" "$SECONDS" > "$STATE/last-rate"
+    cmd_refresh || true
     notify "Drive backup done" "$LABEL → $(titles)"
     say "Done: $NAME"
 }
@@ -497,6 +499,7 @@ menu_header() {
 
 cmd_menu() {
     local i=0 rows
+    refresh_in_background
     while :; do
         load_source
         if running; then
@@ -735,29 +738,61 @@ remote_encrypted() {
     esac
 }
 
-cloud_menu() {
-    local rows=() what=() p name size i
+# Listing the cloud takes a call per backup, so the menu reads it from $STATE/cloud: a backup
+# rewrites it, and opening the menu refreshes it in the background for the next look.
+# One line per backup of the current drive or folder: label, provider, name, bytes, encrypted.
+cmd_refresh() {
+    local p name size enc tmp
+    mkdir -p "$STATE"
+    exec 8> "$STATE/cloud.lock"
+    flock -n 8 || return 0
     load_source
-    notify "Looking up the backups of $LABEL…"
+    tmp=$(mktemp "$STATE/cloud.XXXX")
     for p in "${PROVIDERS[@]}"; do
         for name in $(backups "$p"); do
             size=$(remote_size "$p" "$name")
-            rows+=("󰅟  ${TITLE[$p]}  $(dim "$(date -d "${name%_*} ${name:11:2}:${name:13:2}" '+%-d %b %Y %H:%M')${size:+, $(hsize "$size")}")")
-            what+=("$p $name")
+            enc=no
+            if remote_encrypted "$p" "$name"; then enc=yes; fi
+            printf '%s\t%s\t%s\t%s\t%s\n' "$LABEL" "$p" "$name" "$size" "$enc" >> "$tmp"
         done
     done
+    mv "$tmp" "$STATE/cloud"
+}
+
+saved() { awk -F'\t' -v l="$LABEL" '$1 == l { found = 1 } END { exit !found }' "$STATE/cloud" 2> /dev/null; }
+
+refresh_in_background() { setsid -f "$0" refresh > /dev/null 2>&1 < /dev/null; }
+
+cloud_menu() {
+    local rows=() what=() l p name size enc i checked
+    load_source
+    if ! saved; then
+        # nothing saved for it yet: wait for the refresh the menu started, or run one
+        notify "Looking up the backups of $LABEL…"
+        exec 8> "$STATE/cloud.lock"
+        flock 8
+        exec 8>&-
+        if ! saved; then cmd_refresh; fi
+    fi
+    while IFS=$'\t' read -r l p name size enc; do
+        [ "$l" = "$LABEL" ] || continue
+        if [ "$enc" = yes ]; then enc=", encrypted"; else enc=''; fi
+        rows+=("󰅟  ${TITLE[$p]}  $(dim "$(date -d "${name%_*} ${name:11:2}:${name:13:2}" '+%-d %b %Y %H:%M')${size:+, $(hsize "$size")}$enc")")
+        what+=("$p $name ${enc:+yes}")
+    done < "$STATE/cloud"
     if [ ${#rows[@]} -eq 0 ]; then
         ask 'Backups' "There's no backup of $(esc "$LABEL") in the cloud yet." 0 '' "󰁍  Back" > /dev/null || true
         return 0
     fi
-    i=$(ask 'Backups' "The backups of $(esc "$LABEL"). Each provider keeps only the latest. Select one to see how to restore it." 0 '' "${rows[@]}") || return 0
+    checked=$(date -r "$STATE/cloud" '+%-d %b %H:%M')
+    i=$(ask 'Backups' "The backups of $(esc "$LABEL"), as of $checked. Each provider keeps only the latest. Select one to see how to restore it." 0 '' "${rows[@]}") || return 0
     restore_menu ${what[$i]}
 }
 
 restore_menu() {
-    local p=$1 name=$2 cmd i
+    local p=$1 name=$2 enc=${3:-} cmd i
     cmd="drive-backup restore $p $name TARGET_DIR --drive '$LABEL'"
-    if remote_encrypted "$p" "$name"; then cmd+=" --identity KEYFILE"; fi
+    if [ "$enc" = yes ]; then cmd+=" --identity KEYFILE"; fi
     i=$(ask 'Restore' "Restore into an empty folder or drive, TARGET_DIR, with:"$'\n'"<tt>$(esc "$cmd")</tt>"$'\n'"Or download the folder from ${TITLE[$p]} and follow the RESTORE.txt in it." \
         0 '' "󰆏  Copy the command" "󰁍  Back") || return 0
     if [ "$i" = 0 ]; then
@@ -851,6 +886,7 @@ case ${1:-} in
     cancel) cmd_cancel ;;
     now) shift; cmd_now "$@" ;;
     list) cmd_list ;;
+    refresh) cmd_refresh ;;
     exclude) shift; cmd_exclude "$@" ;;
     restore) shift; cmd_restore "$@" ;;
     providers) enabled ;;
