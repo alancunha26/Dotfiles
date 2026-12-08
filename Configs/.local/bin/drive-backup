@@ -11,6 +11,7 @@
 ##   drive-backup start                  back up in the background (drive-backup.service)
 ##   drive-backup cancel
 ##   drive-backup now [--exclude PATTERN]... [--bwlimit RATE] [--source DIR]
+##   drive-backup exclude [--remove] [PATTERN]   folders every backup skips (no PATTERN: the list)
 ##   drive-backup list
 ##   drive-backup restore proton|google BACKUP DIR [--identity KEYFILE] [--drive LABEL]
 ##   drive-backup providers              the providers turned on
@@ -236,6 +237,7 @@ on_exit() {
 
 cmd_now() {
     local excludes=("${EXCLUDES[@]}") plain=() secret=() p c used free
+    mapfile -t -O "${#excludes[@]}" excludes < <(sed -n 's/^exclude=//p' "$STATE/settings" 2> /dev/null)
     BW=$BWLIMIT SRC=''
     while [ $# -gt 0 ]; do
         case $1 in
@@ -431,6 +433,18 @@ cmd_restore() {
     say "Restored $name into $out"
 }
 
+cmd_exclude() {
+    local remove=''
+    if [ "${1:-}" = --remove ]; then remove=1; shift; fi
+    if [ -n "${1:-}" ]; then
+        mkdir -p "$STATE"
+        { grep -vxF "exclude=$1" "$STATE/settings" 2> /dev/null || true; } > "$STATE/settings.new"
+        if [ -z "$remove" ]; then printf 'exclude=%s\n' "$1" >> "$STATE/settings.new"; fi
+        mv "$STATE/settings.new" "$STATE/settings"
+    fi
+    sed -n 's/^exclude=//p' "$STATE/settings" 2> /dev/null || true
+}
+
 cmd_list() {
     local p
     LABEL=$(setting drive)
@@ -470,6 +484,7 @@ case ${1:-} in
     cancel) cmd_cancel ;;
     now) shift; cmd_now "$@" ;;
     list) cmd_list ;;
+    exclude) shift; cmd_exclude "$@" ;;
     restore) shift; cmd_restore "$@" ;;
     providers) enabled ;;
     status) cmd_status ;;
