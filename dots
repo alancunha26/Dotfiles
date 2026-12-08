@@ -1083,7 +1083,7 @@ machine_rows() {
 
   if ! have drive-backup; then return 0; fi
   if ((${#backup[@]} == 0)); then
-    r row ok Backups "Proton and Google logged in"
+    r row ok Backups "logged in to every provider turned on"
     return 0
   fi
   r row warn Backups "$(plural ${#backup[@]} login) missing"
