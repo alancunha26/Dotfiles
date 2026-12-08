@@ -1,10 +1,14 @@
 [Unit]
-Description=Back up the Expansion drive to Proton and Google when one is due (drive-backup check)
+Description=Back up the external drive to Proton Drive and Google Drive (drive-backup start)
 After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/drive-backup check
+ExecStart=%h/.local/bin/drive-backup now
+# a full backup uploads for hours
+TimeoutStartSec=infinity
+# drive-backup cancel stops it, and the script exits 130 for that
+SuccessExitStatus=130
 Nice=19
 IOSchedulingClass=idle
 CPUSchedulingPolicy=idle

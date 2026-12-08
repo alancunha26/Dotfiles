@@ -1,109 +1,145 @@
 #!/usr/bin/env bash
-## Encrypted backups of the external drive labelled $LABEL to Proton Drive and Google Drive.
-## Each backup is one dated folder: the whole drive as tar | zstd | age, split into 4 GiB parts,
-## plus MANIFEST.sha256 and RESTORE.txt. Only the public key is needed to back up; the private
-## key (kept in Proton Pass and on paper) is only needed to restore.
+## Backs up an external drive to Proton Drive and Google Drive. Clicking the cloud on the bar opens
+## the menu: back up, pick the drive, turn each provider and its encryption on or off. The choices
+## are saved in ~/.local/state/drive-backup/settings.
+## Each backup is one dated folder, Backups/<drive label>/<date>: the whole drive as tar | zstd in
+## 4 GiB parts, plus MANIFEST.sha256 and RESTORE.txt. For a provider set to encrypt, every part is
+## encrypted with age to the public key in ~/.config/drive-backup/recipients.txt; restoring those
+## needs the private key, kept in Proton Pass and on paper. Proton encrypts everything itself.
 ## Usage:
-##   drive-backup now [--exclude PATTERN]... [--bwlimit RATE] [--source DIR] [--target T]... [--keep-staging]
-##   drive-backup restore TARGET BACKUP DIR --identity KEYFILE   (TARGET as in TARGETS, BACKUP a folder name)
-##   drive-backup list [TARGET]
-##   drive-backup auto on|off|toggle     automatic backups (off until turned on): an hourly check runs one
-##                                       when $LABEL is plugged in and the last is older than AUTO_DAYS
-##   drive-backup check                  what the timer runs
+##   drive-backup menu
+##   drive-backup start                  back up in the background (drive-backup.service)
+##   drive-backup cancel
+##   drive-backup now [--exclude PATTERN]... [--bwlimit RATE] [--source DIR]
+##   drive-backup list
+##   drive-backup restore proton|google BACKUP DIR [--identity KEYFILE] [--drive LABEL]
+##   drive-backup providers              the providers turned on
 ##   drive-backup status                 waybar module (custom/drive-backup, signal 10)
-## Targets: "proton:/my-files/..." uses the proton-drive CLI (log in once with `proton-drive auth login`);
-## "rclone:REMOTE:path" uses rclone (`rclone config` once). Any rclone path works, a local folder too.
+## DRIVE_BACKUP_PROTON_ROOT and DRIVE_BACKUP_GOOGLE_ROOT replace /my-files/Backups and gdrive:Backups
+## (any rclone path for Google, a local folder too), to try it out on a test folder.
 set -euo pipefail
 
-LABEL=Expansion
-TARGETS=("proton:/my-files/Backups/Expansion" "rclone:gdrive:Backups/Expansion")
-declare -A KEEP=([proton]=2 [rclone]=3)
+PROVIDERS=(proton google)
+declare -A TITLE=([proton]="Proton Drive" [google]="Google Drive")
+# Proton has 500 GB, room for fewer copies
+declare -A KEEP=([proton]=2 [google]=3)
+declare -A DEFAULTS=([drive]=Expansion [proton]=on [proton_encrypt]=off [google]=on [google_encrypt]=on)
 EXCLUDES=("System Volume Information" ".Trash-*")
 PART_SIZE=${DRIVE_BACKUP_PART_SIZE:-4G}
-AUTO_DAYS=30
 # rclone counts bytes: 36M is about 300 Mbit/s of a 400 Mbit/s uplink. The proton CLI has no limit.
-AUTO_BWLIMIT=36M
+BWLIMIT=36M
+PREFIX=drive.tar.zst.part-
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/drive-backup"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/drive-backup"
 STAGING="${XDG_CACHE_HOME:-$HOME/.cache}/drive-backup"
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/drive-backup.lock"
-DEVICE=/dev/disk/by-label/$LABEL
-PREFIX=expansion.tar.zst.age.part-
+UNIT=drive-backup.service
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-die() { printf 'drive-backup: %s\n' "$*" >&2; exit 1; }
+die() {
+    printf 'drive-backup: %s\n' "$*" >&2
+    if [ -d "$STATE" ]; then printf '%s\n' "$*" > "$STATE/error"; fi
+    exit 1
+}
 notify() { notify-send -a drive-backup "$@" 2> /dev/null || true; }
 refresh_bar() { pkill -RTMIN+10 -x waybar 2> /dev/null || true; }
 
-kind() { printf '%s' "${1%%:*}"; }
-where() { printf '%s' "${1#*:}"; }
-
-remote_dirs() {
-    case $(kind "$1") in
-        proton) proton-drive filesystem list -t folder --json "$(where "$1")" 2> /dev/null | jq -r '.[].name.value' ;;
-        rclone) rclone lsf --dirs-only "$(where "$1")" 2> /dev/null | sed 's:/$::' ;;
-    esac | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$' | sort || true
+setting() {
+    local v
+    v=$(sed -n "s/^$1=//p" "$STATE/settings" 2> /dev/null | tail -1)
+    printf '%s' "${v:-${DEFAULTS[$1]}}"
 }
 
+set_setting() {
+    mkdir -p "$STATE"
+    { grep -v "^$1=" "$STATE/settings" 2> /dev/null || true; printf '%s=%s\n' "$1" "$2"; } > "$STATE/settings.new"
+    mv "$STATE/settings.new" "$STATE/settings"
+}
+
+flip() { if [ "$(setting "$1")" = on ]; then set_setting "$1" off; else set_setting "$1" on; fi; }
+
+enabled() {
+    local p
+    for p in "${PROVIDERS[@]}"; do
+        if [ "$(setting "$p")" = on ]; then echo "$p"; fi
+    done
+}
+
+titles() {
+    local p out=''
+    for p in $(enabled); do
+        out+="${out:+, }${TITLE[$p]}"
+        if [ "$(setting "${p}_encrypt")" = on ]; then out+=" (encrypted)"; fi
+    done
+    printf '%s' "$out"
+}
+
+running() { ! flock -n "$LOCK" true 2> /dev/null; }
+
+device() { lsblk -lJpo PATH,LABEL | jq -r --arg l "$1" '.blockdevices[] | select(.label == $l) | .path' | head -1; }
+
+# labelled partitions on USB drives; the EFI one on the Expansion drive is the factory's
+drives() { lsblk -lJo LABEL,HOTPLUG,SIZE | jq -r '.blockdevices[] | select(.hotplug and .label != null and .label != "EFI") | "\(.label)\t\(.size)"'; }
+
+mount_source() {
+    DEV=$(device "$LABEL")
+    [ -n "$DEV" ] || return 1
+    if [ -z "$(findmnt -no TARGET "$DEV" | head -1)" ]; then
+        udisksctl mount -b "$DEV" --no-user-interaction > /dev/null
+        MOUNTED_BY_US=1
+    fi
+    SRC=$(findmnt -no TARGET "$DEV" | head -1)
+}
+
+unmount_source() {
+    if [ -n "${MOUNTED_BY_US:-}" ]; then udisksctl unmount -b "$DEV" --no-user-interaction > /dev/null || true; fi
+    MOUNTED_BY_US=''
+}
+
+folder() {
+    case $1 in
+        proton) printf '%s/%s' "${DRIVE_BACKUP_PROTON_ROOT:-/my-files/Backups}" "$LABEL" ;;
+        google) printf '%s/%s' "${DRIVE_BACKUP_GOOGLE_ROOT:-gdrive:Backups}" "$LABEL" ;;
+    esac
+}
+
+remote_ls() {
+    case $1 in
+        proton) proton-drive filesystem list -t folder --json "$(folder proton)" 2> /dev/null | jq -r '.[].name.value' ;;
+        google) rclone lsf --dirs-only "$(folder google)" 2> /dev/null | sed 's:/$::' ;;
+    esac || true
+}
+
+backups() { remote_ls "$1" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$' | sort || true; }
+
 remote_remove() {
-    local t=$1 name=$2
-    case $(kind "$t") in
+    case $1 in
         proton)
-            proton-drive filesystem trash "$(where "$t")/$name"
+            proton-drive filesystem trash "$(folder proton)/$2" > /dev/null
             # a trashed item leaves its folder: delete takes its name under /trash
-            proton-drive filesystem delete "/trash/$name"
+            proton-drive filesystem delete "/trash/$2" > /dev/null
             ;;
-        rclone) rclone purge "$(where "$t")/$name" ;;
+        google) rclone purge --drive-use-trash=false "$(folder google)/$2" ;;
     esac
 }
 
 prune() {
-    local t=$1 keep=$2 old name
-    mapfile -t old < <(remote_dirs "$t" | head -n "-$keep")
+    local p=$1 keep=$2 old name
+    mapfile -t old < <(backups "$p" | head -n "-$keep")
     for name in "${old[@]}"; do
-        say "Removing old backup $name from $t"
-        remote_remove "$t" "$name"
+        say "Removing old backup $name from ${TITLE[$p]}"
+        remote_remove "$p" "$name"
     done
 }
 
-upload() {
-    local t=$1 dir=$2 bw=$3 name
-    name=$(basename "$dir")
-    case $(kind "$t") in
-        proton)
-            proton_mkdirs "$(where "$t")"
-            proton-drive filesystem upload -f replace -d merge -t "$dir" "$(where "$t")"
-            ;;
-        rclone)
-            local opts=(--transfers 4)
-            [ -n "$bw" ] && opts+=(--bwlimit "$bw")
-            [ -t 1 ] && opts+=(--progress)
-            rclone copy "${opts[@]}" "$dir" "$(where "$t")/$name"
-            rclone check --one-way "$dir" "$(where "$t")/$name"
-            ;;
-    esac
-}
-
-verify_sizes() {
-    local t=$1 dir=$2 name f want got
-    name=$(basename "$dir")
-    [ "$(kind "$t")" = proton ] || return 0
-    for f in "$dir"/*; do
-        want=$(stat -c %s "$f")
-        got=$(proton-drive filesystem info --json "$(where "$t")/$name/$(basename "$f")" | jq -r '.size // .activeRevision.claimedSize // empty')
-        [ "$got" = "$want" ] || die "$t: $(basename "$f") is ${got:-missing} bytes, expected $want"
+# an upload goes to NAME.partial and is renamed once complete, so a failed one never counts as a backup
+clear_partials() {
+    local p=$1 name
+    for name in $(remote_ls "$p" | grep '\.partial$' || true); do
+        say "Removing unfinished upload $name from ${TITLE[$p]}"
+        remote_remove "$p" "$name"
     done
-}
-
-on_exit() {
-    local rc=$?
-    [ "$rc" -eq 0 ] && return 0
-    echo failed > "$STATE/last-result"
-    date +%s > "$STATE/last-attempt"
-    unmount_source
-    refresh_bar
-    notify -u critical "Drive backup failed" "Run drive-backup now to try again (journalctl --user -u drive-backup for the timer's runs)"
 }
 
 proton_mkdirs() {
@@ -114,176 +150,329 @@ proton_mkdirs() {
     done
 }
 
-mount_source() {
-    [ -e "$DEVICE" ] || return 1
-    if [ -z "$(findmnt -no TARGET "$DEVICE" | head -1)" ]; then
-        udisksctl mount -b "$DEVICE" --no-user-interaction > /dev/null
-        MOUNTED_BY_US=1
+upload() {
+    local p=$1 dir=$2 name=$3 bw=$4 tmp=$3.partial f want got
+    case $p in
+        proton)
+            proton_mkdirs "$(folder proton)"
+            proton-drive filesystem create-folder "$(folder proton)" "$tmp" > /dev/null
+            proton-drive filesystem upload -f replace -d merge -t "$dir"/* "$(folder proton)/$tmp"
+            for f in "$dir"/*; do
+                want=$(stat -c %s "$f")
+                got=$(proton-drive filesystem info --json "$(folder proton)/$tmp/${f##*/}" | jq -r '.size // .activeRevision.claimedSize // empty')
+                [ "$got" = "$want" ] || die "Proton Drive has ${f##*/} at ${got:-no} bytes, expected $want"
+            done
+            proton-drive filesystem rename "$(folder proton)/$tmp" "$name" > /dev/null
+            ;;
+        google)
+            local opts=(--transfers 4 --bwlimit "$bw")
+            if [ -t 1 ]; then opts+=(--progress); fi
+            rclone copy "${opts[@]}" "$dir" "$(folder google)/$tmp"
+            rclone check --one-way "$dir" "$(folder google)/$tmp"
+            rclone moveto "$(folder google)/$tmp" "$(folder google)/$name"
+            ;;
+    esac
+}
+
+describe() {
+    local dir=$1 name=$2 enc=$3 how unpack key='' identity=''
+    (cd "$dir" && sha256sum "$PREFIX"* > MANIFEST.sha256)
+    if [ "$enc" = on ]; then
+        how="tar, compressed with zstd, split into parts, each part encrypted with age"
+        unpack="for f in ${PREFIX}*.age; do age -d -i KEYFILE \"\$f\"; done | zstd -d | tar -x -C TARGET_DIR"
+        key="   KEYFILE holds the private key (AGE-SECRET-KEY-...), saved in Proton Pass and on paper."$'\n'
+        identity=" --identity KEYFILE"
+    else
+        how="tar, compressed with zstd, split into parts"
+        unpack="cat ${PREFIX}* | zstd -d | tar -x -C TARGET_DIR"
     fi
-    findmnt -no TARGET "$DEVICE" | head -1
-}
-
-unmount_source() {
-    if [ -n "${MOUNTED_BY_US:-}" ]; then udisksctl unmount -b "$DEVICE" --no-user-interaction > /dev/null || true; fi
-}
-
-write_restore_txt() {
-    cat > "$1/RESTORE.txt" << EOF
-Backup of the drive "$LABEL", made $(date '+%F %R') by drive-backup (alancunha26/Dotfiles).
-The parts are one stream: tar, compressed with zstd, encrypted with age.
+    cat > "$dir/RESTORE.txt" << EOF
+Backup of the drive "$LABEL", made $(date '+%F %R') by drive-backup (github.com/alancunha26/Dotfiles).
+The parts are one stream: $how.
 
 1. Download this whole folder.
 2. sha256sum -c MANIFEST.sha256
-3. cat ${PREFIX}* | age -d -i KEYFILE | zstd -d | tar -x -C TARGET_DIR
-   KEYFILE holds the private key (AGE-SECRET-KEY-...), saved in Proton Pass and on paper.
-Or, with the dotfiles installed: drive-backup restore TARGET $(basename "$1") TARGET_DIR --identity KEYFILE
+3. $unpack
+${key}Or, with the dotfiles installed: drive-backup restore PROVIDER $name TARGET_DIR --drive "$LABEL"$identity
 EOF
 }
 
+send() {
+    local p=$1
+    clear_partials "$p"
+    # drop the oldest first: Proton has room for one copy less while uploading
+    if [ "$p" = proton ]; then prune "$p" $((KEEP[proton] - 1)); fi
+    phase "Uploading to ${TITLE[$p]}"
+    upload "$p" "$DIR" "$NAME" "$BW"
+    prune "$p" "${KEEP[$p]}"
+}
+
+phase() {
+    printf '%s\n' "$1" > "$STATE/phase"
+    say "$1"
+    refresh_bar
+}
+
+on_exit() {
+    local rc=$? step
+    step=$(cat "$STATE/phase" 2> /dev/null || echo Starting)
+    rm -f "$STATE/phase"
+    # a new run starts over, so the parts left behind would only take space
+    rm -rf "${STAGING:?}"/*
+    if [ "$rc" -eq 0 ]; then
+        refresh_bar
+        return 0
+    fi
+    unmount_source
+    if [ -e "$STATE/cancelled" ]; then
+        echo cancelled > "$STATE/last-result"
+        notify "Drive backup cancelled" "$LABEL wasn't backed up"
+    else
+        echo failed > "$STATE/last-result"
+        [ -s "$STATE/error" ] || printf '%s failed\n' "$step" > "$STATE/error"
+        notify -u critical "Drive backup failed" "$(cat "$STATE/error")"$'\n'"journalctl --user -u drive-backup has the details"
+    fi
+    refresh_bar
+}
+
 cmd_now() {
-    local src='' bw='' keep_staging='' targets=() excludes=("${EXCLUDES[@]}")
+    local excludes=("${EXCLUDES[@]}") plain=() secret=() p c used free
+    BW=$BWLIMIT SRC=''
     while [ $# -gt 0 ]; do
         case $1 in
             --exclude) excludes+=("${2:?--exclude needs a pattern}"); shift ;;
-            --bwlimit) bw=${2:?--bwlimit needs a rate}; shift ;;
-            --source) src=${2:?--source needs a folder}; shift ;;
-            --target) targets+=("${2:?--target needs a target}"); shift ;;
-            --keep-staging) keep_staging=1 ;;
+            --bwlimit) BW=${2:?--bwlimit needs a rate}; shift ;;
+            --source) SRC=${2:?--source needs a folder}; shift ;;
             *) die "unknown option: $1" ;;
         esac
         shift
     done
-    [ ${#targets[@]} -gt 0 ] || targets=("${TARGETS[@]}")
-    [ -s "$CONF/recipients.txt" ] || die "no public key in $CONF/recipients.txt (run age-keygen, see the README)"
-    for c in tar zstd age split sha256sum; do command -v "$c" > /dev/null || die "$c is not installed"; done
+    LABEL=$(setting drive)
+    for p in $(enabled); do
+        if [ "$(setting "${p}_encrypt")" = on ]; then secret+=("$p"); else plain+=("$p"); fi
+    done
+    [ $((${#plain[@]} + ${#secret[@]})) -gt 0 ] || die "no provider is turned on (drive-backup menu)"
+    if [ ${#secret[@]} -gt 0 ] && [ ! -s "$CONF/recipients.txt" ]; then
+        die "no public key in $CONF/recipients.txt to encrypt with (see the README)"
+    fi
+    for c in tar zstd split sha256sum jq; do command -v "$c" > /dev/null || die "$c is not installed"; done
+    if [ ${#secret[@]} -gt 0 ]; then command -v age > /dev/null || die "age is not installed"; fi
 
     exec 9> "$LOCK"
     flock -n 9 || die "a backup is already running"
-    if [ -z "$src" ]; then src=$(mount_source) || die "the $LABEL drive isn't plugged in"; fi
-    [ -d "$src" ] || die "$src is not a folder"
-
-    local name dir used free
-    name=$(date +%F_%H%M%S)
-    dir="$STAGING/$name"
-    # a failed run leaves its parts behind and a new run starts over, so they only take space
-    rm -rf "${STAGING:?}"/*
-    mkdir -p "$STATE" "$dir"
+    mkdir -p "$STATE"
+    rm -f "$STATE/cancelled" "$STATE/error"
     trap on_exit EXIT
+    trap 'touch "$STATE/cancelled"; exit 130' INT TERM
     echo running > "$STATE/last-result"
-    refresh_bar
+    phase "Starting"
+    if [ -z "$SRC" ]; then mount_source || die "$LABEL isn't plugged in"; fi
+    [ -d "$SRC" ] || die "$SRC is not a folder"
 
+    NAME=$(date +%F_%H%M%S)
+    DIR="$STAGING/$NAME"
+    rm -rf "${STAGING:?}"/*
+    mkdir -p "$DIR"
     local dux=()
-    for e in "${excludes[@]}"; do dux+=(--exclude="$e"); done
-    used=$(du -sb "${dux[@]}" "$src" 2> /dev/null | cut -f1 || echo 0)
+    for c in "${excludes[@]}"; do dux+=(--exclude="$c"); done
+    used=$(du -sb "${dux[@]}" "$SRC" 2> /dev/null | cut -f1 || echo 0)
     free=$(df -B1 --output=avail "$STAGING" | tail -1)
-    [ "$used" -lt "$free" ] || die "not enough space in $STAGING: need $used bytes, $free free"
+    [ "$used" -lt "$free" ] || die "not enough space in $STAGING: $LABEL holds $used bytes, $free are free"
 
-    say "Packing $src into $dir"
-    local tarx=()
-    for e in "${excludes[@]}"; do tarx+=(--exclude="$e"); done
-    nice -n 19 ionice -c 3 tar -C "$src" "${tarx[@]}" -cf - . \
+    phase "Packing $LABEL"
+    nice -n 19 ionice -c 3 tar -C "$SRC" "${dux[@]}" -cf - . \
         | nice -n 19 zstd -q -T0 -3 \
-        | nice -n 19 age -R "$CONF/recipients.txt" \
-        | split -b "$PART_SIZE" -d -a 4 - "$dir/$PREFIX"
-    (cd "$dir" && sha256sum "$PREFIX"* > MANIFEST.sha256)
-    write_restore_txt "$dir"
+        | split -b "$PART_SIZE" -d -a 4 - "$DIR/$PREFIX"
     unmount_source
-    say "Packed $(du -sh "$dir" | cut -f1) in $(find "$dir" -name "$PREFIX*" | wc -l) parts"
+    say "Packed $(du -sh "$DIR" | cut -f1) in $(find "$DIR" -name "$PREFIX*" | wc -l) parts"
 
-    for t in "${targets[@]}"; do
-        # Proton has room for fewer copies: drop the oldest before uploading, Google keeps its copies meanwhile
-        if [ "$(kind "$t")" = proton ]; then prune "$t" $((KEEP[proton] - 1)); fi
-        say "Uploading to $t"
-        upload "$t" "$dir" "$bw"
-        verify_sizes "$t" "$dir"
-        prune "$t" "${KEEP[$(kind "$t")]}"
-    done
+    if [ ${#plain[@]} -gt 0 ]; then
+        describe "$DIR" "$NAME" off
+        for p in "${plain[@]}"; do send "$p"; done
+    fi
+    if [ ${#secret[@]} -gt 0 ]; then
+        # one part at a time, in place, so encrypting needs no more space than one part
+        phase "Encrypting"
+        for c in "$DIR/$PREFIX"*; do
+            nice -n 19 age -R "$CONF/recipients.txt" -o "$c.age" "$c"
+            rm "$c"
+        done
+        describe "$DIR" "$NAME" on
+        for p in "${secret[@]}"; do send "$p"; done
+    fi
 
-    [ -n "$keep_staging" ] || rm -r "$dir"
-    trap - EXIT
     echo ok > "$STATE/last-result"
     date +%s > "$STATE/last-success"
-    date +%s > "$STATE/last-attempt"
-    refresh_bar
-    notify "Drive backup done" "$name uploaded to ${#targets[@]} target(s)"
-    say "Done: $name"
+    notify "Drive backup done" "$LABEL → $(titles)"
+    say "Done: $NAME"
+}
+
+cmd_start() {
+    LABEL=$(setting drive)
+    if running; then
+        notify "A drive backup is already running"
+    elif [ -z "$(enabled)" ]; then
+        notify "Nothing to back up to" "Turn on Proton Drive or Google Drive in the menu"
+    elif [ -z "$(device "$LABEL")" ]; then
+        notify "$LABEL isn't plugged in" "Plug it in, or pick another drive in the menu"
+    else
+        systemctl --user start --no-block "$UNIT"
+        notify "Drive backup started" "$LABEL → $(titles). It runs in the background at low priority."
+    fi
+}
+
+cmd_cancel() {
+    # a oneshot service stays "activating" until it ends
+    if [[ $(systemctl --user is-active "$UNIT") == activ* ]]; then
+        mkdir -p "$STATE"
+        touch "$STATE/cancelled"
+        systemctl --user stop "$UNIT"
+    elif running; then
+        notify "This backup runs in a terminal" "Press Ctrl+C there to cancel it"
+    fi
+}
+
+pick_drive() {
+    local rows=() labels=() l size i
+    while IFS=$'\t' read -r l size; do
+        labels+=("$l")
+        rows+=("󰋊  $l · $size")
+    done < <(drives)
+    if [ ${#rows[@]} -eq 0 ]; then
+        notify "No external drive is plugged in"
+        return 0
+    fi
+    i=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -format i -p '󰋊') || return 0
+    set_setting drive "${labels[$i]}"
+}
+
+box() { if [ "$(setting "$1")" = on ]; then printf '󰄲'; else printf '󰄱'; fi; }
+
+provider_menu() {
+    local p=$1 i=0
+    while :; do
+        i=$(printf '%s\n' "$(box "$p")  Back up to ${TITLE[$p]}" \
+            "$(box "${p}_encrypt")  Encrypt (restoring then needs your private key)" \
+            | rofi -dmenu -i -format i -selected-row "$i" -p "${TITLE[$p]}") || return 0
+        case $i in
+            0) flip "$p" ;;
+            1) flip "${p}_encrypt" ;;
+        esac
+        refresh_bar
+    done
+}
+
+cmd_menu() {
+    local rows acts i=0 p state drive
+    while :; do
+        LABEL=$(setting drive)
+        rows=() acts=()
+        if running; then
+            rows+=("󰜺  Cancel backup · $(cat "$STATE/phase" 2> /dev/null || echo running)")
+            acts+=(cancel)
+        else
+            rows+=("󰅟  Back up now · $LABEL → $(titles)")
+            acts+=(start)
+        fi
+        drive=$LABEL
+        if [ -z "$(device "$LABEL")" ]; then drive="$LABEL (not plugged in)"; fi
+        rows+=("󰋊  Drive · $drive")
+        acts+=(drive)
+        for p in "${PROVIDERS[@]}"; do
+            if [ "$(setting "$p")" = off ]; then
+                state=off
+            elif [ "$(setting "${p}_encrypt")" = on ]; then
+                state=encrypted
+            else
+                state="not encrypted"
+            fi
+            rows+=("$(box "$p")  ${TITLE[$p]} · $state")
+            acts+=("$p")
+        done
+        i=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -format i -selected-row "$i" -p '󰅟') || return 0
+        case ${acts[$i]} in
+            start) cmd_start; return 0 ;;
+            cancel) cmd_cancel; return 0 ;;
+            drive) pick_drive; refresh_bar ;;
+            *) provider_menu "${acts[$i]}" ;;
+        esac
+    done
 }
 
 cmd_restore() {
-    local t=${1:?target} name=${2:?backup name} out=${3:?target folder} key=''
+    local p=${1:?proton or google} name=${2:?backup name} out=${3:?target folder} key='' parts f
     shift 3
-    [ "${1:-}" = --identity ] && key=${2:-}
-    [ -r "$key" ] || die "--identity KEYFILE is required (the AGE-SECRET-KEY file)"
+    LABEL=$(setting drive)
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --identity) key=${2:?--identity needs the key file}; shift ;;
+            --drive) LABEL=${2:?--drive needs a label}; shift ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    [ -n "${TITLE[$p]:-}" ] || die "unknown provider $p (proton or google)"
     local dl="$out/.drive-backup-download"
     mkdir -p "$dl"
-    say "Downloading $name from $t"
-    case $(kind "$t") in
-        proton) proton-drive filesystem download -f remove -d merge "$(where "$t")/$name" "$dl" ;;
-        rclone) rclone copy "$(where "$t")/$name" "$dl/$name" ;;
+    say "Downloading $name from ${TITLE[$p]}"
+    case $p in
+        proton) proton-drive filesystem download -f remove -d merge "$(folder proton)/$name" "$dl" ;;
+        google) rclone copy "$(folder google)/$name" "$dl/$name" ;;
     esac
     (cd "$dl/$name" && sha256sum -c --quiet MANIFEST.sha256)
+    parts=("$dl/$name/$PREFIX"*)
     say "Unpacking into $out"
-    cat "$dl/$name/$PREFIX"* | age -d -i "$key" | zstd -d -q | tar -x -C "$out"
+    if [[ ${parts[0]} == *.age ]]; then
+        [ -r "$key" ] || die "this backup is encrypted: pass --identity KEYFILE (the AGE-SECRET-KEY file)"
+        for f in "${parts[@]}"; do age -d -i "$key" "$f"; done | zstd -d -q | tar -x -C "$out"
+    else
+        cat "${parts[@]}" | zstd -d -q | tar -x -C "$out"
+    fi
     rm -r "$dl"
     say "Restored $name into $out"
 }
 
-# The switch is a file, not the timer's enabled state: disabling a unit linked from the dotfiles
-# also deletes its link. drive-backup.timer stays enabled (dots USER_SERVICES) and check reads this.
-auto_on() { [ "$(cat "$STATE/auto" 2> /dev/null)" = on ]; }
-
-cmd_auto() {
-    mkdir -p "$STATE"
-    case ${1:-} in
-        on | off) echo "$1" > "$STATE/auto" ;;
-        toggle) if auto_on; then cmd_auto off; else cmd_auto on; fi ;;
-        *) die "usage: drive-backup auto on|off|toggle" ;;
-    esac
-    refresh_bar
-}
-
-cmd_check() {
-    auto_on || exit 0
-    [ -s "$CONF/recipients.txt" ] || exit 0
-    local last
-    last=$(cat "$STATE/last-success" 2> /dev/null || echo 0)
-    [ $(($(date +%s) - last)) -ge $((AUTO_DAYS * 86400)) ] || exit 0
-    [ -e "$DEVICE" ] || exit 0
-    cmd_now --bwlimit "$AUTO_BWLIMIT"
-}
-
-cmd_status() {
-    local result last when text class tip
-    result=$(cat "$STATE/last-result" 2> /dev/null || echo none)
-    last=$(cat "$STATE/last-success" 2> /dev/null || echo '')
-    when=${last:+$(date -d "@$last" '+%F')}
-    if [ "$result" = running ] && ! flock -n "$LOCK" true 2> /dev/null; then
-        text=󰅧 class=running tip="Backing up $LABEL now"
-    elif auto_on; then
-        text=󰅟 class=on tip="Automatic drive backups: on"
-    else
-        text=󰅤 class=off tip="Automatic drive backups: off"
-    fi
-    [ "$result" = failed ] && class="$class failed" tip="$tip\nThe last backup failed (journalctl --user -u drive-backup)"
-    tip="$tip\nLast backup: ${when:-never}\nClick to turn automatic backups on or off"
-    printf '{"text": "%s", "class": "%s", "tooltip": "%s"}\n' "$text" "$class" "$tip"
-}
-
 cmd_list() {
-    local ts=("${@}")
-    [ ${#ts[@]} -gt 0 ] || ts=("${TARGETS[@]}")
-    for t in "${ts[@]}"; do
-        printf '%s\n' "$t"
-        remote_dirs "$t" | sed 's/^/  /'
+    local p
+    LABEL=$(setting drive)
+    for p in "${PROVIDERS[@]}"; do
+        printf '%s (%s)\n' "${TITLE[$p]}" "$(folder "$p")"
+        backups "$p" | sed 's/^/  /'
     done
 }
 
+cmd_status() {
+    local result last when days text class='' tip
+    LABEL=$(setting drive)
+    result=$(cat "$STATE/last-result" 2> /dev/null || echo none)
+    last=$(cat "$STATE/last-success" 2> /dev/null || echo '')
+    when=never
+    if [ -n "$last" ]; then
+        days=$((($(date +%s) - last) / 86400))
+        when="$(date -d "@$last" '+%F') ($days days ago)"
+    fi
+    if running; then
+        text=󰅧 class=running tip="Backing up $LABEL: $(cat "$STATE/phase" 2> /dev/null || echo running)"
+    elif [ -z "$(enabled)" ]; then
+        text=󰅤 tip="Drive backup: no provider is on"
+    else
+        text=󰅟 tip="Drive backup: $LABEL → $(titles)"
+    fi
+    if [ "$class" != running ] && [ "$result" = failed ]; then
+        class=failed tip="$tip"$'\n'"The last backup failed: $(cat "$STATE/error" 2> /dev/null)"
+    fi
+    tip="$tip"$'\n'"Last backup: $when"$'\n'"Click for options"
+    jq -cn --arg text "$text" --arg class "$class" --arg tip "$tip" '{text: $text, class: $class, tooltip: $tip}'
+}
+
 case ${1:-} in
+    menu) cmd_menu ;;
+    start) cmd_start ;;
+    cancel) cmd_cancel ;;
     now) shift; cmd_now "$@" ;;
+    list) cmd_list ;;
     restore) shift; cmd_restore "$@" ;;
-    list) shift; cmd_list "$@" ;;
-    auto) shift; cmd_auto "$@" ;;
-    check) cmd_check ;;
+    providers) enabled ;;
     status) cmd_status ;;
-    *) sed -n 's/^## \{0,1\}//p' "$0" | sed -n '1,/^$/p'; exit 1 ;;
+    *) sed -n 's/^## \{0,1\}//p' "$0"; exit 1 ;;
 esac

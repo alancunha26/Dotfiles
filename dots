@@ -84,7 +84,7 @@ REAL_DIRS=(.config .config/cliamp .config/gtk-4.0 .config/systemd .config/system
 SYSTEM_SERVICES=(NetworkManager.service lactd.service fstrim.timer reflector.timer paccache.timer systemd-oomd.service)
 DISPLAY_MANAGER=ly@tty2.service # replaces the getty on the same tty
 USER_SERVICES=(waybar.service hyprpolkitagent.service hyprpaper.service hypridle.service hyprsunset.service dots-check.timer
-  protonmail-bridge.service drive-backup.timer)
+  protonmail-bridge.service)
 
 ZSH_PLUGINS=(https://github.com/zsh-users/zsh-autosuggestions https://github.com/jeffreytse/zsh-vi-mode)
 NPM_GLOBALS=(yarn pnpm short-unique-id)
@@ -781,10 +781,12 @@ mail_todo() {
 # token in ~/.config/rclone/rclone.conf. Same line format as mail_todo; both checks are local.
 backup_todo() {
   have drive-backup || return 0
-  if have proton-drive && ! secret-tool search --all xdg:schema com.oven-sh.bun.Secret 2>/dev/null | grep -q .; then
+  local on
+  on=$(drive-backup providers 2>/dev/null)
+  if [[ $on == *proton* ]] && have proton-drive && ! secret-tool search --all xdg:schema com.oven-sh.bun.Secret 2>/dev/null | grep -q .; then
     printf '%s\x1f%s\x1f%s\n' "Proton Drive" "log in for drive-backup (a browser sign-in)" "proton-drive auth login"
   fi
-  if have rclone && ! rclone listremotes 2>/dev/null | grep -qx 'gdrive:'; then
+  if [[ $on == *google* ]] && have rclone && ! rclone listremotes 2>/dev/null | grep -qx 'gdrive:'; then
     printf '%s\x1f%s\x1f%s\n' "Google Drive" \
       "add an rclone remote named gdrive for drive-backup, ideally with your own client ID (README, Drive backups)" "rclone config"
   fi

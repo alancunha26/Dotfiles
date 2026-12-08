@@ -128,24 +128,28 @@ CPU and GPU, so swap it out on different hardware, or install a subset with
 
 ### Drive backups
 
-`drive-backup` backs up the external drive (label `Expansion`) to Proton Drive and Google Drive.
-Each backup is one dated folder: the whole drive as `tar | zstd | age` in 4 GiB parts, with a
-checksum manifest and a `RESTORE.txt`. Google keeps the last 3 backups and Proton the last 2. The
-cloud on the bar turns automatic backups on or off (off by default): an hourly check runs one when
-the drive is plugged in and the last backup is more than 30 days old. `drive-backup` with no
-arguments lists the commands.
+`drive-backup` backs up an external drive (`Expansion` unless you pick another) to Proton Drive
+and Google Drive. Click the cloud on the bar for the menu: back up now, pick the drive, and turn
+each provider and its encryption on or off. A backup runs in the background at low priority, the
+cloud pulses meanwhile and turns red if it fails. Nothing runs on its own.
+
+Each backup is one dated folder: the whole drive as `tar | zstd` in 4 GiB parts, with a checksum
+manifest and a `RESTORE.txt`. Google keeps the last 3 backups and Proton the last 2. Proton encrypts
+everything itself, so its backups aren't encrypted again by default. Google's are, with
+[age](https://github.com/FiloSottile/age), and restoring them needs the private key.
+`drive-backup` with no arguments lists the commands.
 
 Once per machine:
 
 1. `age-keygen -o key.txt`, then `age-keygen -y key.txt > ~/.config/drive-backup/recipients.txt`.
    Save `key.txt` (the private key) in Proton Pass and on paper, then delete it: backing up only
-   needs the public key, and without the private key no backup can be restored.
+   needs the public key.
 2. `proton-drive auth login` (browser sign-in, the session goes to the keyring).
 3. `rclone config`: a Google Drive remote named `gdrive`, ideally with your own client ID
    ([rclone's guide](https://rclone.org/drive/#making-your-own-client-id)); the shared one is throttled.
 
-Restore with `drive-backup restore TARGET BACKUP DIR --identity key.txt`, or by hand as described
-in the `RESTORE.txt` inside every backup.
+Restore with `drive-backup restore proton|google BACKUP DIR` (add `--identity key.txt` for an
+encrypted one), or by hand as described in the `RESTORE.txt` inside every backup.
 
 ### Gaming
 

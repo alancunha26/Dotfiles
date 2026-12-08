@@ -248,7 +248,7 @@ window#waybar > box {
   opacity: 0.7;
 }
 
-/* drive backups: crossed out when off, yellow like caffeine when on, pulsing during a backup, red after a failure */
+/* drive backups: pulsing yellow during a backup, red after a failure */
 #custom-drive-backup {
   margin-right: 4px;
   margin-left: 8px;
@@ -258,12 +258,8 @@ window#waybar > box {
   transition: all 0.15s ease-in-out;
 }
 
-#custom-drive-backup.on,
 #custom-drive-backup.running {
   color: @color3;
-}
-
-#custom-drive-backup.running {
   animation: recording-blink 1s ease-in-out infinite alternate;
 }
 
