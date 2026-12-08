@@ -446,7 +446,8 @@ unit() { sed 's/\([0-9]\)\([KMGTP]\)$/\1 \2B/; s/\([0-9]\)$/\1 B/'; }
 free_in() { df -B1 --output=avail "$1" 2> /dev/null | tail -1 | tr -d ' '; }
 box() { if [ "$(setting "$1")" = on ]; then printf '󰄲'; else printf '󰄱'; fi; }
 
-# ask PROMPT HEADER SELECTED ACTIVE ROW...: prints the index picked, fails on Esc
+# ask ICON HEADER SELECTED ACTIVE ROW...: prints the index picked, fails on Esc. The icon is the
+# search bar's prompt, like the other pickers; the header says what the screen is for.
 ask() {
     local prompt=$1 header=$2 selected=$3 active=$4
     shift 4
@@ -508,7 +509,7 @@ cmd_menu() {
             rows=("󰅟  Back up…  $(dim "a drive or a folder")")
         fi
         rows+=("󰒓  Settings  $(dim "providers, encryption, where to pack, skipped folders")" "󰋚  Backups in the cloud")
-        i=$(ask 'Drive backup' "$(menu_header)" "$i" '' "${rows[@]}") || return 0
+        i=$(ask '󰅟' "$(menu_header)" "$i" '' "${rows[@]}") || return 0
         case $i in
             0) if running; then confirm_cancel && return 0; else backup_flow && return 0; fi ;;
             1) settings_menu ;;
@@ -519,7 +520,7 @@ cmd_menu() {
 
 confirm_cancel() {
     local i
-    i=$(ask 'Cancel' "Cancel the backup of $(esc "$LABEL")? What's uploaded so far stays, and the next backup continues it." 1 '' \
+    i=$(ask '󰜺' "Cancel the backup of $(esc "$LABEL")? What's uploaded so far stays, and the next backup continues it." 1 '' \
         "󰜺  Cancel backup" "󰁍  Keep it running") || return 1
     [ "$i" = 0 ] || return 1
     cmd_cancel
@@ -555,7 +556,7 @@ pick_source() {
     done < <(drives)
     rows+=("󰉋  A folder on this PC…")
     specs+=(browse)
-    i=$(ask 'Back up' "What should be backed up? Your last choice is first." 0 0 "${rows[@]}") || return 1
+    i=$(ask '󰅧' "What should be backed up? Your last choice is first." 0 0 "${rows[@]}") || return 1
     if [ "${specs[$i]}" = browse ]; then
         l=$(browse "$HOME") || return 1
         set_setting source "folder:$l"
@@ -576,7 +577,7 @@ browse() {
             up=1
         fi
         for l in "${names[@]}"; do rows+=("󰉋  $(esc "$l")"); done
-        i=$(ask 'Folder' "Pick the folder to back up. Enter opens a folder; the first row picks the one you're in." 0 '' "${rows[@]}") || return 1
+        i=$(ask '󰉋' "Pick the folder to back up. Enter opens a folder; the first row picks the one you're in." 0 '' "${rows[@]}") || return 1
         if [ "$i" = 0 ]; then
             printf '%s' "$dir"
             return 0
@@ -610,7 +611,7 @@ confirm_backup() {
         fi
     fi
     if [ -n "$problem" ]; then
-        ask 'Back up' "$problem" 0 '' "󰁍  Back" > /dev/null || true
+        ask '󰅧' "$problem" 0 '' "󰁍  Back" > /dev/null || true
         return 1
     fi
     rate=$(cat "$STATE/last-rate" 2> /dev/null || true)
@@ -620,7 +621,7 @@ confirm_backup() {
     fi
     header="Back up <b>$(esc "$LABEL")</b>${size:+ ($(hsize "$size"))} to $(esc "$(titles)")$eta."
     header+=$'\n'"It's packed $where${free:+ ($(hsize "$free") free)} and runs in the background, so you can keep using the PC."
-    i=$(ask 'Back up' "$header" 0 '' "󰐊  Start backup" "󰁍  Back") || return 1
+    i=$(ask '󰅧' "$header" 0 '' "󰐊  Start backup" "󰁍  Back") || return 1
     [ "$i" = 0 ] || return 1
     cmd_start
 }
@@ -648,7 +649,7 @@ settings_menu() {
         rows+=("󰏗  Pack  $(dim "$where")")
         skipped=$(cmd_exclude | paste -sd, - | sed 's/,/, /g')
         rows+=("󰈉  Skipped  $(dim "${skipped:-nothing}")")
-        i=$(ask 'Settings' "Select a row to change it. Changes apply from the next backup." "$i" '' "${rows[@]}") || return 0
+        i=$(ask '󰒓' "Select a row to change it. Changes apply from the next backup." "$i" '' "${rows[@]}") || return 0
         case $i in
             0) provider_menu proton ;;
             1) provider_menu google ;;
@@ -670,7 +671,7 @@ provider_menu() {
             ;;
     esac
     while :; do
-        i=$(ask "${TITLE[$p]}" "$header" "$i" '' "$(box "$p")  Back up to ${TITLE[$p]}" \
+        i=$(ask '󰒓' "$header" "$i" '' "$(box "$p")  Back up to ${TITLE[$p]}" \
             "$(box "${p}_encrypt")  Encrypt with your key") || return 0
         case $i in
             0) flip "$p" ;;
@@ -683,7 +684,7 @@ provider_menu() {
 pack_menu() {
     local i active=0
     if [ "$(setting pack_on)" = drive ]; then active=1; fi
-    i=$(ask 'Pack' "Where the packed copy waits while it uploads; it's deleted afterwards. It needs about as much free space as what you back up." \
+    i=$(ask '󰏗' "Where the packed copy waits while it uploads; it's deleted afterwards. It needs about as much free space as what you back up." \
         "$active" "$active" "󰍹  On this PC  $(dim "$(hsize "$(free_in "${XDG_CACHE_HOME:-$HOME/.cache}")") free")" \
         "󰋊  On what's being backed up  $(dim "when the PC lacks space; slower, one disk reads and writes at once")") || return 0
     if [ "$i" = 1 ]; then set_setting pack_on drive; else set_setting pack_on pc; fi
@@ -695,7 +696,7 @@ skip_menu() {
         mapfile -t ex < <(cmd_exclude)
         rows=("󰐕  Skip something else…")
         for e in "${ex[@]}"; do rows+=("󰈉  $(esc "$e")  $(dim "select to back it up again")"); done
-        i=$(ask 'Skipped' "Every backup leaves these out, matched by name at any depth." 0 '' "${rows[@]}") || return 0
+        i=$(ask '󰈉' "Every backup leaves these out, matched by name at any depth." 0 '' "${rows[@]}") || return 0
         if [ "$i" = 0 ]; then
             pick_skip
         else
@@ -711,7 +712,7 @@ pick_skip() {
     mapfile -t ex < <(cmd_exclude)
     if [ "$KIND" = folder ]; then root=$WHAT; else root=$(findmnt -no TARGET "$(device "$WHAT")" 2> /dev/null | head -1 || true); fi
     if [ -z "$root" ] || [ ! -d "$root" ]; then
-        ask 'Skip' "Plug in $(esc "$LABEL") to pick from it." 0 '' "󰁍  Back" > /dev/null || true
+        ask '󰈉' "Plug in $(esc "$LABEL") to pick from it." 0 '' "󰁍  Back" > /dev/null || true
         return 0
     fi
     while IFS=$'\t' read -r t n; do
@@ -720,7 +721,7 @@ pick_skip() {
         if [ "$t" = d ]; then rows+=("󰉋  $(esc "$n")"); else rows+=("󰈔  $(esc "$n")"); fi
     done < <(find "$root" -mindepth 1 -maxdepth 1 -printf '%y\t%f\n' 2> /dev/null | sort -t$'\t' -k1,1 -k2f)
     [ ${#rows[@]} -gt 0 ] || return 0
-    i=$(ask 'Skip' "Pick what to leave out of $(esc "$LABEL")." 0 '' "${rows[@]}") || return 0
+    i=$(ask '󰈉' "Pick what to leave out of $(esc "$LABEL")." 0 '' "${rows[@]}") || return 0
     cmd_exclude "${names[$i]}" > /dev/null
 }
 
@@ -781,11 +782,11 @@ cloud_menu() {
         what+=("$p $name ${enc:+yes}")
     done < "$STATE/cloud"
     if [ ${#rows[@]} -eq 0 ]; then
-        ask 'Backups' "There's no backup of $(esc "$LABEL") in the cloud yet." 0 '' "󰁍  Back" > /dev/null || true
+        ask '󰋚' "There's no backup of $(esc "$LABEL") in the cloud yet." 0 '' "󰁍  Back" > /dev/null || true
         return 0
     fi
     checked=$(date -r "$STATE/cloud" '+%-d %b %H:%M')
-    i=$(ask 'Backups' "The backups of $(esc "$LABEL"), as of $checked. Each provider keeps only the latest. Select one to see how to restore it." 0 '' "${rows[@]}") || return 0
+    i=$(ask '󰋚' "The backups of $(esc "$LABEL"), as of $checked. Each provider keeps only the latest. Select one to see how to restore it." 0 '' "${rows[@]}") || return 0
     restore_menu ${what[$i]}
 }
 
@@ -793,7 +794,7 @@ restore_menu() {
     local p=$1 name=$2 enc=${3:-} cmd i
     cmd="drive-backup restore $p $name TARGET_DIR --drive '$LABEL'"
     if [ "$enc" = yes ]; then cmd+=" --identity KEYFILE"; fi
-    i=$(ask 'Restore' "Restore into an empty folder or drive, TARGET_DIR, with:"$'\n'"<tt>$(esc "$cmd")</tt>"$'\n'"Or download the folder from ${TITLE[$p]} and follow the RESTORE.txt in it." \
+    i=$(ask '󰁯' "Restore into an empty folder or drive, TARGET_DIR, with:"$'\n'"<tt>$(esc "$cmd")</tt>"$'\n'"Or download the folder from ${TITLE[$p]} and follow the RESTORE.txt in it." \
         0 '' "󰆏  Copy the command" "󰁍  Back") || return 0
     if [ "$i" = 0 ]; then
         wl-copy -- "$cmd"

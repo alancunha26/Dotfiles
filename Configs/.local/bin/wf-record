@@ -56,7 +56,7 @@ pick_mic() {
         printf '%s' "${MICS[0]#*$'\t'}"
     else
         local choice
-        choice="$(printf '%s\n' "${MICS[@]%%$'\t'*}" | rofi -dmenu -p 'Microphone')" || return 1
+        choice="$(printf '%s\n' "${MICS[@]%%$'\t'*}" | rofi -dmenu -p '󰍬')" || return 1
         for mic in "${MICS[@]}"; do
             [ "${mic%%$'\t'*}" = "$choice" ] && printf '%s' "${mic#*$'\t'}" && return 0
         done
@@ -68,7 +68,7 @@ if [ "$MODE" = menu ]; then
     mapfile -t MICS < <(pactl -f json list sources \
         | jq -r '.[] | select(.name | endswith(".monitor") | not) | "\(.description)\t\(.name)"')
     CHOICE="$(printf '%s\n' 'PC audio' 'PC audio + mic' "${MICS[@]%%$'\t'*}" 'No audio' \
-        | rofi -dmenu -p 'Record audio')" || exit 0
+        | rofi -dmenu -p '󰑋')" || exit 0
     case "$CHOICE" in
         'PC audio') ;;
         'PC audio + mic')
