@@ -54,9 +54,9 @@
     "wireplumber#sink",
     "wireplumber#source",
     "custom/recording",
-    "custom/drive-backup",
     "idle_inhibitor",
     "custom/nightlight",
+    "custom/drive-backup",
     "custom/notification",
     "group/datetime"
   ],
@@ -125,7 +125,7 @@
   "custom/drive-backup": {
     "exec": "$HOME/.local/bin/drive-backup status",
     "return-type": "json",
-    "interval": 60,
+    "interval": 10,
     "signal": 10,
     "on-click": "$HOME/.local/bin/drive-backup menu",
     "tooltip": true

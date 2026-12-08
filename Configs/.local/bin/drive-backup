@@ -150,28 +150,61 @@ proton_mkdirs() {
     done
 }
 
+# one file at a time, so the bar can show how much is done
 upload() {
-    local p=$1 dir=$2 name=$3 bw=$4 tmp=$3.partial f want got
-    case $p in
-        proton)
-            proton_mkdirs "$(folder proton)"
-            proton-drive filesystem create-folder "$(folder proton)" "$tmp" > /dev/null
-            proton-drive filesystem upload -f replace -d merge -t "$dir"/* "$(folder proton)/$tmp"
-            for f in "$dir"/*; do
-                want=$(stat -c %s "$f")
+    local p=$1 dir=$2 name=$3 bw=$4 tmp=$3.partial f want got done=0
+    du -sb "$dir" | cut -f1 > "$STATE/total"
+    echo 0 > "$STATE/done"
+    local opts=(--bwlimit "$bw")
+    if [ -t 1 ]; then opts+=(--progress); fi
+    if [ "$p" = proton ]; then
+        proton_mkdirs "$(folder proton)"
+        proton-drive filesystem create-folder "$(folder proton)" "$tmp" > /dev/null
+    fi
+    for f in "$dir"/*; do
+        want=$(stat -c %s "$f")
+        case $p in
+            proton)
+                proton-drive filesystem upload -f replace -t "$f" "$(folder proton)/$tmp"
                 got=$(proton-drive filesystem info --json "$(folder proton)/$tmp/${f##*/}" | jq -r '.size // .activeRevision.claimedSize // empty')
                 [ "$got" = "$want" ] || die "Proton Drive has ${f##*/} at ${got:-no} bytes, expected $want"
-            done
-            proton-drive filesystem rename "$(folder proton)/$tmp" "$name" > /dev/null
-            ;;
+                ;;
+            google) rclone copyto "${opts[@]}" "$f" "$(folder google)/$tmp/${f##*/}" ;;
+        esac
+        done=$((done + want))
+        echo "$done" > "$STATE/done"
+        refresh_bar
+    done
+    case $p in
+        proton) proton-drive filesystem rename "$(folder proton)/$tmp" "$name" > /dev/null ;;
         google)
-            local opts=(--transfers 4 --bwlimit "$bw")
-            if [ -t 1 ]; then opts+=(--progress); fi
-            rclone copy "${opts[@]}" "$dir" "$(folder google)/$tmp"
             rclone check --one-way "$dir" "$(folder google)/$tmp"
             rclone moveto "$(folder google)/$tmp" "$(folder google)/$name"
             ;;
     esac
+}
+
+# how far the current step is, in percent: what tar has read while packing, finished files while uploading
+percent() {
+    local total done='' pid
+    total=$(cat "$STATE/total" 2> /dev/null || echo 0)
+    if [[ $(cat "$STATE/phase" 2> /dev/null) == Packing* ]]; then
+        pid=$(pgrep -x -P "$(cat "$STATE/pid" 2> /dev/null || echo 1)" tar | head -1 || true)
+        if [ -n "$pid" ]; then done=$(awk '$1 == "rchar:" { print $2 }' "/proc/$pid/io" 2> /dev/null || true); fi
+    else
+        done=$(cat "$STATE/done" 2> /dev/null || true)
+    fi
+    if [ -n "$done" ] && [ "$total" -gt 0 ]; then
+        done=$((done * 100 / total))
+        echo $((done > 99 ? 99 : done))
+    fi
+}
+
+# the current step, with its percent when known
+step() {
+    local pct
+    pct=$(percent)
+    printf '%s%s' "$(cat "$STATE/phase" 2> /dev/null || echo Running)" "${pct:+ · $pct%}"
 }
 
 describe() {
@@ -216,7 +249,7 @@ phase() {
 on_exit() {
     local rc=$? step
     step=$(cat "$STATE/phase" 2> /dev/null || echo Starting)
-    rm -f "$STATE/phase"
+    rm -f "$STATE/phase" "$STATE/pid" "$STATE/total" "$STATE/done"
     # a new run starts over, so the parts left behind would only take space
     rm -rf "${STAGING:?}"/*
     if [ "$rc" -eq 0 ]; then
@@ -279,6 +312,8 @@ cmd_now() {
     used=$(du -sb "${dux[@]}" "$SRC" 2> /dev/null | cut -f1 || echo 0)
     free=$(df -B1 --output=avail "$STAGING" | tail -1)
     [ "$used" -lt "$free" ] || die "not enough space in $STAGING: $LABEL holds $used bytes, $free are free"
+    echo "$used" > "$STATE/total"
+    echo $$ > "$STATE/pid"
 
     phase "Packing $LABEL"
     nice -n 19 ionice -c 3 tar -C "$SRC" "${dux[@]}" -cf - . \
@@ -369,7 +404,7 @@ cmd_menu() {
         LABEL=$(setting drive)
         rows=() acts=()
         if running; then
-            rows+=("󰜺  Cancel backup · $(cat "$STATE/phase" 2> /dev/null || echo running)")
+            rows+=("󰜺  Cancel backup · $(step)")
             acts+=(cancel)
         else
             rows+=("󰅟  Back up now · $LABEL → $(titles)")
@@ -455,7 +490,7 @@ cmd_list() {
 }
 
 cmd_status() {
-    local result last when days text class='' tip
+    local result last when days text class='' tip pct
     LABEL=$(setting drive)
     result=$(cat "$STATE/last-result" 2> /dev/null || echo none)
     last=$(cat "$STATE/last-success" 2> /dev/null || echo '')
@@ -465,7 +500,8 @@ cmd_status() {
         when="$(date -d "@$last" '+%F') ($days days ago)"
     fi
     if running; then
-        text=󰅧 class=running tip="Backing up $LABEL: $(cat "$STATE/phase" 2> /dev/null || echo running)"
+        pct=$(percent)
+        text="󰅧${pct:+<span size='11pt' rise='1pt'> $pct%</span>}" class=running tip="Backing up $LABEL: $(step)"
     elif [ -z "$(enabled)" ]; then
         text=󰅤 tip="Drive backup: no provider is on"
     else

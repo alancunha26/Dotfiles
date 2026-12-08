@@ -249,9 +249,10 @@ window#waybar > box {
 }
 
 /* drive backups: pulsing yellow during a backup, red after a failure. Cloud glyphs are wide and
-   short, so 19px gives them the 13px height of the 16px icons around them */
+   short, so 19px gives them the 13px height of the 16px icons around them. Next to the bell, since
+   both show a number; the 8px right margin evens the gap to the bell */
 #custom-drive-backup {
-  margin-right: 4px;
+  margin-right: 8px;
   margin-left: 8px;
   min-width: 18px;
   font-size: 19px;
