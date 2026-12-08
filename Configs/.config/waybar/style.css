@@ -248,12 +248,13 @@ window#waybar > box {
   opacity: 0.7;
 }
 
-/* drive backups: pulsing yellow during a backup, red after a failure */
+/* drive backups: pulsing yellow during a backup, red after a failure. Cloud glyphs are wide and
+   short, so 19px gives them the 13px height of the 16px icons around them */
 #custom-drive-backup {
   margin-right: 4px;
   margin-left: 8px;
   min-width: 18px;
-  font-size: 16px;
+  font-size: 19px;
   color: @foreground;
   transition: all 0.15s ease-in-out;
 }
