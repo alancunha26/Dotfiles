@@ -134,7 +134,8 @@ each provider and its encryption on or off. A backup runs in the background at l
 cloud pulses meanwhile and turns red if it fails. Nothing runs on its own.
 
 Each backup is one dated folder: the whole drive as `tar | zstd` in 4 GiB parts, with a checksum
-manifest and a `RESTORE.txt`. Google keeps the last 3 backups and Proton the last 2. Proton encrypts
+manifest and a `RESTORE.txt`. Each provider keeps only the latest backup: Proton deletes the old
+one before uploading (500 GB has no room for two), Google after. Proton encrypts
 everything itself, so its backups aren't encrypted again by default. Google's are, with
 [age](https://github.com/FiloSottile/age), and restoring them needs the private key.
 `drive-backup` with no arguments lists the commands.

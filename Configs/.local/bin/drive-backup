@@ -21,8 +21,6 @@ set -euo pipefail
 
 PROVIDERS=(proton google)
 declare -A TITLE=([proton]="Proton Drive" [google]="Google Drive")
-# Proton has 500 GB, room for fewer copies
-declare -A KEEP=([proton]=2 [google]=3)
 # Google stays off until its rclone remote is set up (README, Drive backups)
 declare -A DEFAULTS=([drive]=Expansion [proton]=on [proton_encrypt]=off [google]=off [google_encrypt]=on)
 EXCLUDES=("System Volume Information" ".Trash-*")
@@ -201,11 +199,11 @@ EOF
 send() {
     local p=$1
     clear_partials "$p"
-    # drop the oldest first: Proton has room for one copy less while uploading
-    if [ "$p" = proton ]; then prune "$p" $((KEEP[proton] - 1)); fi
+    # only the latest backup is kept; Proton's 500 GB has no room for two, so it deletes first
+    if [ "$p" = proton ]; then prune "$p" 0; fi
     phase "Uploading to ${TITLE[$p]}"
     upload "$p" "$DIR" "$NAME" "$BW"
-    prune "$p" "${KEEP[$p]}"
+    prune "$p" 1
 }
 
 phase() {
