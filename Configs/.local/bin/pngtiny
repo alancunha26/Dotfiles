@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat << 'EOF'
+Usage: pngtiny FILE.png [--max SIZE] [-o OUT.png]
+
+Shrinks a PNG like TinyPNG: pngquant cuts it to a 256-color palette, oxipng recompresses it.
+With --max (5M, 800K, 2.5M) it lowers the quality step by step, then scales the image down
+until it fits. Writes FILE.tiny.png unless -o is given; the original is never changed.
+EOF
+}
+
+in= out= max=
+while [ $# -gt 0 ]; do
+    case $1 in
+        -h | --help) usage; exit 0 ;;
+        --max) max=$(numfmt --from=iec "${2^^}"); shift 2 ;;
+        -o) out=$2; shift 2 ;;
+        -*) usage >&2; exit 2 ;;
+        *) in=$1; shift ;;
+    esac
+done
+if [ -z "$in" ]; then
+    usage >&2
+    exit 2
+fi
+if [ ! -f "$in" ]; then
+    echo "pngtiny: $in: no such file" >&2
+    exit 1
+fi
+out=${out:-${in%.*}.tiny.png}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+size() { stat -c %s "$1"; }
+human() { numfmt --to=iec-i --suffix=B --format=%.1f "$1"; }
+dims() { magick identify -format '%wx%h' "$1[0]"; }
+
+qualities=(80-95 65-85 0-70)
+src=$in scale=100 best= quality=
+for _ in 1 2 3 4 5; do
+    smallest=
+    for q in "${qualities[@]}"; do
+        rc=0
+        pngquant --quality "$q" --strip --force --output "$tmp/q.png" -- "$src" || rc=$?
+        if [ "$rc" -eq 99 ]; then continue; fi
+        if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+        oxipng --quiet --opt 2 --strip safe "$tmp/q.png"
+        smallest=$(size "$tmp/q.png")
+        best=$tmp/best.png quality=$q
+        mv "$tmp/q.png" "$best"
+        if [ -z "$max" ] || [ "$smallest" -le "$max" ]; then break 2; fi
+    done
+    scale=$(awk -v s="$scale" -v m="$max" -v b="$smallest" 'BEGIN { printf "%.2f", s * sqrt(m / b) * 0.97 }')
+    magick "$in" -resize "$scale%" "$tmp/scaled.png"
+    src=$tmp/scaled.png
+done
+
+if [ -n "$max" ] && [ "$(size "$best")" -gt "$max" ]; then
+    echo "pngtiny: could not get $in under $(human "$max")" >&2
+    exit 1
+fi
+mv "$best" "$out"
+printf '%s  %s %s\n%s  %s %s, quality %s\n' \
+    "$in" "$(human "$(size "$in")")" "$(dims "$in")" \
+    "$out" "$(human "$(size "$out")")" "$(dims "$out")" "$quality"

@@ -206,6 +206,16 @@ return {
         },
       },
 
+      sources = {
+        projects = {
+          dev = { '~/.repos/github.com' },
+          max_depth = 3,
+          projects = vim.tbl_filter(function(dir)
+            return vim.fn.isdirectory(dir) == 1
+          end, vim.tbl_map(vim.fs.normalize, { '~/.dotfiles', '~/.local/share/dotfiles-themes' })),
+        },
+      },
+
       win = {
         input = {
           keys = {
@@ -314,7 +324,7 @@ return {
     { '<leader>fk', function() Snacks.picker.keymaps() end, desc = 'Find keymaps' },
     { '<leader>fm', function() Snacks.picker.marks() end, desc = 'Find marks' },
     { '<leader>fM', function() Snacks.picker.man() end, desc = 'Find man pages' },
-    { '<leader>fp', function() Snacks.picker.lazy() end, desc = 'Find plugins' },
+    { '<leader>fP', function() Snacks.picker.lazy() end, desc = 'Find plugins' },
     { '<leader>fq', function() Snacks.picker.qflist() end, desc = 'Find in quickfix list' },
     { '<leader>fu', function() Snacks.picker.undo() end, desc = 'Find in undo history' },
     { '<leader>fn', function() Snacks.picker.notifications() end, desc = 'Find notifications' },

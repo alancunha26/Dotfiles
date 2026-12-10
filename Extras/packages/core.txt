@@ -104,6 +104,8 @@ reflector                    # Keeps the mirror list fresh (weekly, see Extras/s
 man-db                       # man pages (also used by the nvim man picker)
 ffmpeg                       # Record, convert and stream audio and video
 imagemagick                  # Image processing
+pngquant                     # Lossy PNG compression to a palette (pngtiny)
+oxipng                       # Lossless PNG recompression (pngtiny)
 ntfs-3g                      # NTFS filesystem driver
 ntfsprogs                    # NTFS utilities (ntfsfix, ntfsinfo, mkntfs)
 asdf-vm                      # Runtime version manager (node, java, uv, protonge)

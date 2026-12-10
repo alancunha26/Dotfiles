@@ -121,14 +121,22 @@ local function script_info(path)
   return info
 end
 
--- class_name -> script path, over all project scripts (parses are cached)
+-- class_name -> script path, over all project scripts (parses are cached).
+-- Built once per event: FocusGained refreshes every gdscript buffer, and
+-- globbing the project once per buffer froze nvim for seconds.
+local idx
 local function class_index()
-  local idx = {}
-  for _, path in ipairs(vim.fn.glob(root .. '/**/*.gd', true, true)) do
-    local info = script_info(path)
-    if info and info.class_name then
-      idx[info.class_name] = path
+  if not idx then
+    idx = {}
+    for _, path in ipairs(vim.fn.glob(root .. '/**/*.gd', true, true)) do
+      local info = script_info(path)
+      if info and info.class_name then
+        idx[info.class_name] = path
+      end
     end
+    vim.schedule(function()
+      idx = nil
+    end)
   end
   return idx
 end

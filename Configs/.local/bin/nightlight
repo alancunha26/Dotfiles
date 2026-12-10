@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-## Night light on/off. On runs hyprsunset.service, which follows the schedule in
-## ~/.config/hypr/hyprsunset.conf; off stops it, and the colors go back to neutral.
-## Off lasts until the next toggle or login (the service is enabled).
+## Night light on/off. hyprsunset.service stays running and follows the schedule in
+## ~/.config/hypr/hyprsunset.conf; a toggle flips the screen between neutral and the night
+## profile's temperature until the next scheduled switch, which takes over again (like GNOME's
+## "disable until tomorrow"). Stopping the service instead would also stop the schedule.
 ## Usage: nightlight [toggle|status]
-## hyprsunset's IPC can't report whether `identity` is set, so the service state is the switch.
+
+conf=$HOME/.config/hypr/hyprsunset.conf
 
 ## Waybar indicator (custom/nightlight module, signal 9)
 if [ "$1" = status ]; then
-    if ! systemctl --user is-active -q hyprsunset.service; then
-        echo '{"text": "󰖔", "class": "off", "tooltip": "Night light: off"}'
-    elif hyprctl hyprsunset profile 2> /dev/null | grep -q 'Identity: true'; then
-        echo '{"text": "󰖔", "class": "day", "tooltip": "Night light: on, neutral until the evening"}'
-    else
+    if [ "$(hyprctl hyprsunset identity get 2> /dev/null)" = false ]; then
         printf '{"text": "󰖔", "class": "on", "tooltip": "Night light: on, %sK"}\n' \
             "$(hyprctl hyprsunset temperature 2> /dev/null)"
+    else
+        echo '{"text": "󰖔", "class": "off", "tooltip": "Night light: off"}'
     fi
     exit 0
 fi
 
-if systemctl --user is-active -q hyprsunset.service; then
-    systemctl --user stop hyprsunset.service
-else
+if ! systemctl --user is-active -q hyprsunset.service; then
     systemctl --user start hyprsunset.service
     for _ in $(seq 20); do hyprctl hyprsunset profile &> /dev/null && break; sleep 0.1; done
+fi
+if [ "$(hyprctl hyprsunset identity get)" = false ]; then
+    hyprctl hyprsunset identity > /dev/null
+else
+    hyprctl hyprsunset temperature "$(awk '$1 == "temperature" { t = $3 } END { print t }' "$conf")" > /dev/null
 fi
 pkill -RTMIN+9 -x waybar

@@ -44,6 +44,30 @@ vim.schedule(function()
   vim.opt.clipboard = 'unnamedplus'
 end)
 
+-- Over SSH (remote-nvim on root-mbp), yanks go to the local terminal via
+-- OSC 52. Paste returns the last yank instead of reading the clipboard because
+-- kitty prompts on every OSC 52 read; paste from the local clipboard with
+-- kitty's shortcut.
+if vim.env.SSH_CONNECTION then
+  local osc52 = require('vim.ui.clipboard.osc52')
+  local last = {}
+  local function copy(reg)
+    local send = osc52.copy(reg)
+    return function(lines, regtype)
+      last = { lines, regtype }
+      send(lines, regtype)
+    end
+  end
+  local function paste()
+    return last
+  end
+  vim.g.clipboard = {
+    name = 'osc52-copy',
+    copy = { ['+'] = copy('+'), ['*'] = copy('*') },
+    paste = { ['+'] = paste, ['*'] = paste },
+  }
+end
+
 -- Enable soft wrap
 vim.opt.wrap = true
 vim.opt.linebreak = true

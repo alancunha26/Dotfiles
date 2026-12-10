@@ -35,6 +35,19 @@ hl.config({
         enabled = true,
     },
 
+    -- cm_auto_hdr (default 1) switches the monitor to HDR when a fullscreen app like mpv
+    -- describes its colors: a modeset that blanks the G40B and washes out SDR video
+    render = {
+        cm_auto_hdr = 0,
+    },
+
+    -- use_cpu_buffer = 1 keeps the hardware cursor but writes its image from the CPU. With the
+    -- default GPU-rendered image (Hyprland 0.57.2, RX 9070) the screen kept showing an older
+    -- shape until the next redraw, and a black square at login
+    cursor = {
+        use_cpu_buffer = 1,
+    },
+
     input = {
         kb_layout          = "us,br",
         kb_variant         = "intl,abnt2",

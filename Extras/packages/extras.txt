@@ -8,10 +8,16 @@ gimp                         # Image editor
 godot                        # Game engine
 chromium                     # Chromium-based browser, for web dev
 t3code-bin                   # Desktop control surface for local coding agents
-python                       # builds the T3 Code theme (Configs/.t3/userdata/themes/src)
+python                       # builds the T3 Code theme (Configs/.t3/userdata/themes/src); runs the Al'enyr map generator
 discord-chat-exporter-gui    # Exports Discord chat logs to a file - GUI
 betterbird-bin               # Mail client (Thunderbird fork)
 protonmail-bridge-core       # Local IMAP/SMTP for Proton Mail (protonmail-bridge.service; no Qt GUI)
 age                          # Encrypts drive-backup archives (only the public key is needed to back up)
 rclone                       # drive-backup's Google Drive upload
 proton-drive-cli-bin         # Official Proton Drive CLI, drive-backup's Proton upload (log in with proton-drive auth login)
+proton-vpn-gtk-app           # Proton VPN, official GTK app with a tray icon
+qbittorrent                  # Torrent client; bind it to the Proton VPN interface (Advanced > Network interface)
+wonderdraft                  # Fantasy map maker. AUR build needs the Humble zip: WDURL=file:///path/Wonderdraft-*-Linux64.zip yay -S wonderdraft
+inkscape                     # Vector editor; renders the Al'enyr map (notes-alenyr map skill)
+python-scipy                 # Al'enyr map generator (notes-alenyr map skill): distance fields, label fitting
+python-scikit-image          # Al'enyr map generator: skeletons, contours and road routing

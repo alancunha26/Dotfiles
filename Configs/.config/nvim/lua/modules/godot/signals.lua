@@ -80,6 +80,28 @@ local function parse_scene(path)
   return conns
 end
 
+-- One project scan per event: FocusGained refreshes every gdscript buffer,
+-- and globbing the project once per buffer froze nvim for seconds
+local index
+local function project_connections()
+  if not index then
+    index = {}
+    for _, scene in ipairs(vim.fn.glob(root .. '/**/*.tscn', true, true)) do
+      for script, per in pairs(parse_scene(scene) or {}) do
+        local all = index[script] or {}
+        for method, list in pairs(per) do
+          all[method] = vim.list_extend(all[method] or {}, list)
+        end
+        index[script] = all
+      end
+    end
+    vim.schedule(function()
+      index = nil
+    end)
+  end
+  return index
+end
+
 local function buffer_methods(buf)
   local methods = {}
   for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
@@ -99,15 +121,7 @@ function M.refresh(buf)
   end
   local res_path = 'res://' .. file:sub(#root + 2)
 
-  local conns = {}
-  for _, scene in ipairs(vim.fn.glob(root .. '/**/*.tscn', true, true)) do
-    local per = (parse_scene(scene) or {})[res_path]
-    if per then
-      for method, list in pairs(per) do
-        conns[method] = vim.list_extend(conns[method] or {}, list)
-      end
-    end
-  end
+  local conns = project_connections()[res_path] or {}
   vim.b[buf].godot_signal_connections = conns
 
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)

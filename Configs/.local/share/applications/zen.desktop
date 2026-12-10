@@ -1,0 +1,35 @@
+# Overrides /usr/share/applications/zen.desktop to always start Zen on Wayland. Apps that open
+# links pass their environment on, and Betterbird runs with MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11
+# (see eu.betterbird.Betterbird.desktop): a Zen it starts runs on XWayland, and pasting text
+# copied in it hangs every Wayland app while Xwayland's clipboard bridge times out.
+[Desktop Entry]
+Name=Zen Browser
+GenericName=Web Browser
+Comment=A fast, private and secure web browser built to improve your day-to-day experience.
+Keywords=Internet;WWW;Browser;Web;Explorer;
+Exec=env MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland /opt/zen-browser-bin/zen-bin %u
+Icon=zen-browser
+Type=Application
+MimeType=application/json;application/pdf;application/rdf+xml;application/rss+xml;application/x-xpinstall;application/xhtml+xml;application/xml;audio/flac;audio/ogg;audio/webm;image/avif;image/gif;image/jpeg;image/png;image/svg+xml;image/webp;text/html;text/xml;video/ogg;video/webm;x-scheme-handler/chrome;x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/mailto;
+StartupWMClass=zen
+Categories=Network;WebBrowser;
+StartupNotify=true
+Terminal=false
+X-MultipleArgs=false
+Actions=new-window;new-blank-window;new-private-window;profilemanager;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=env MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland /opt/zen-browser-bin/zen-bin %u
+
+[Desktop Action new-blank-window]
+Name=New Blank Window
+Exec=env MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland /opt/zen-browser-bin/zen-bin --blank-window %u
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec=env MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland /opt/zen-browser-bin/zen-bin --private-window %u
+
+[Desktop Action profilemanager]
+Name=Open Profile Manager
+Exec=env MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland /opt/zen-browser-bin/zen-bin --ProfileManager %u

@@ -74,9 +74,14 @@ THEMES_URL=${DOTS_THEMES_REPO:-https://github.com/alancunha26/Themes.git}
 # .config/thunderbird is Betterbird's profile root; its default/ profile gets user.js and chrome/.
 # .t3/userdata is T3 Code's state; only its themes/ is ours, linked whole because T3 Code skips a
 # theme file that is a symlink but follows a symlinked directory.
+# .local/share/Wonderdraft holds Wonderdraft's maps, config and downloaded asset packs; only the
+# IM-Fell font pack in assets/ is ours (the IM FELL English SC font the Al'enyr map uses). Its
+# folders stay real too: Wonderdraft (Godot 3) reads the entry type from readdir without stat, so
+# a symlinked folder looks like a file and the pack is skipped. The font file itself is a link.
 REAL_DIRS=(.config .config/cliamp .config/gtk-4.0 .config/systemd .config/systemd/user .local .local/bin
   .local/share .local/share/applications .claude .claude/skills .config/thunderbird .config/thunderbird/default
-  .t3 .t3/userdata)
+  .t3 .t3/userdata .local/share/Wonderdraft .local/share/Wonderdraft/assets
+  .local/share/Wonderdraft/assets/IM-Fell .local/share/Wonderdraft/assets/IM-Fell/fonts)
 
 # paccache.timer (pacman-contrib): weekly, keeps the last 3 versions of each package for downgrades.
 # systemd-oomd: kills the app under the most memory pressure before the desktop freezes; what it
@@ -264,6 +269,9 @@ unlist_pkg() { # drop package $1 from list file $2, keeping comments and layout
 list_of() { # which list mentions package $1
   awk -v p="$1" '{ sub(/#.*/, "") } $1 == p { print FILENAME; exit }' "$PKG_DIR"/*.txt
 }
+list_note() { # the comment after package $1 in its list (how to install one that needs a manual step)
+  awk -v p="$1" '{ l = $0; sub(/#.*/, "", l); split(l, a, " ") } a[1] == p && /#/ { sub(/^[^#]*#[ \t]*/, ""); print; exit }' "$PKG_DIR"/*.txt
+}
 
 aur_names() { # print which of the given names exist in the AUR; fails if it's unreachable
   local q json
@@ -392,12 +400,15 @@ install_batch() {
   wrap "$@"
   pkg_cmd "$tool" "$@" && return 0
   warn "Installing them together failed; retrying one at a time to find the culprit."
-  local p failed=()
+  local p failed=() why
   for p; do
     pacman -Qq -- "$p" &>/dev/null && continue
     pkg_cmd "$tool" "$p" || failed+=("$p")
   done
-  if ((${#failed[@]})); then warn "Failed to install: ${failed[*]}"; fi
+  for p in "${failed[@]}"; do
+    why=$(list_note "$p")
+    warn "Failed to install $p${why:+: $why}"
+  done
 }
 
 install_pkgs() {
@@ -833,8 +844,8 @@ step_services() {
       warn "$u doesn't exist (is its package installed?)"
     elif systemctl --user is-enabled -q "$u" 2>/dev/null; then
       ok "$u (user)"
-    elif [[ $u == *.timer || $u == protonmail-bridge.service ]]; then
-      # The others need the graphical session; Bridge only needs the keyring, so start it now.
+    elif [[ $u == *.timer ]]; then
+      # The others need the graphical session (Bridge too, for the unlocked keyring: see its drop-in).
       run systemctl --user enable --now "$u"
     else
       run systemctl --user enable "$u"
