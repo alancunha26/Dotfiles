@@ -24,8 +24,17 @@
     "command": "npx -y ccstatusline@2.2.32",
     "padding": 0
   },
-  "enabledPlugins": {},
-  "extraKnownMarketplaces": {},
+  "enabledPlugins": {
+    "pstack@cursor-plugins": true
+  },
+  "extraKnownMarketplaces": {
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
+    }
+  },
   "effortLevel": "xhigh",
   "modelSettings": {
     "claude-fable-5-1": {

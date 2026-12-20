@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+## Copy pstack into ~/.agents for Codex: its skills into ~/.agents/skills, and its agents, guide
+## and README into ~/.agents/pstack. Claude Code loads pstack as a plugin and needs none of this.
+##
+##   sync-pstack-codex [REF]   a branch, tag or commit of cursor/plugins (default: main)
+##
+## A skill that sets disable-model-invocation gets allow_implicit_invocation: false, the Codex
+## equivalent, so Codex lists only what Claude Code lists and $name still runs the rest.
+set -euo pipefail
+
+ref="${1:-main}"
+dest_skills="$HOME/.agents/skills"
+dest_pstack="$HOME/.agents/pstack"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+sha="$(git ls-remote https://github.com/cursor/plugins "$ref" | cut -f1 | head -n1)"
+sha="${sha:-$ref}"
+curl -fsSL "https://codeload.github.com/cursor/plugins/tar.gz/$sha" | tar -xz -C "$tmp" --strip-components=1 --wildcards '*/pstack/*'
+src="$tmp/pstack"
+version="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$src/plugin.json" | head -n1)"
+
+mkdir -p "$dest_skills" "$dest_pstack"
+if [ -f "$dest_pstack/skills.txt" ]; then
+  while read -r name; do rm -rf "${dest_skills:?}/$name"; done < "$dest_pstack/skills.txt"
+fi
+cp -R "$src/skills/." "$dest_skills/"
+command ls -1 "$src/skills" > "$dest_pstack/skills.txt"
+while read -r name; do
+  if awk '/^---$/ {n++; next} n == 1' "$dest_skills/$name/SKILL.md" | grep -q '^disable-model-invocation: *true'; then
+    mkdir -p "$dest_skills/$name/agents"
+    printf 'policy:\n  allow_implicit_invocation: false\n' > "$dest_skills/$name/agents/openai.yaml"
+  fi
+done < "$dest_pstack/skills.txt"
+rm -rf "$dest_pstack/agents" "$dest_pstack/docs" "$dest_pstack/README.md"
+cp -R "$src/agents" "$src/docs" "$src/README.md" "$dest_pstack/"
+printf '%s %s\n' "$version" "$sha" > "$dest_pstack/VERSION"
+echo "pstack $version ($sha) copied into ~/.agents for Codex"
