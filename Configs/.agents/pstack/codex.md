@@ -26,9 +26,28 @@ pstack is written for Cursor and has no official Codex build. `sync-pstack-codex
 
 ## Models
 
-pstack's model roles name Claude, Cursor and Gemini models. Codex subagents run on the session's model, so omit every `model` and effort field, skip the `pstack-models` rule, and say once that the roles run on the session model. A panel role still spawns one subagent per listed entry, so the list length keeps setting the panel size.
+pstack's model roles name Claude, Cursor and Gemini models. Skip the `pstack-models` rule and pick by the work, for every subagent, with or without a pstack skill. A model I name in the request wins.
+
+| Work | Runs on |
+| --- | --- |
+| Everyday coding, small mechanical edits | `gpt-6.2-sol`, effort `medium`, through `delegate_task` on `codex`. |
+| Hard work: an unclear bug, a design across modules, concurrency, judgment, prose | `gpt-6.3-astra`, effort `high`, through `delegate_task` on `codex`. When the session already runs on Astra at `high` or below, use `spawn_agent` with no `model` or effort. |
+| The check of every finished change, a second opinion, the arena judge | `claude-opus-5-6`, effort `high`, through `delegate_task` on `claudeAgent`. |
+| A panel (`arena runners`, `interrogate reviewers`) | Two seats: `claude-opus-5-6` at effort `high` on `claudeAgent`, and `gpt-6.3-astra` at effort `high` on `codex`. Drop the Fable seat. |
+| Images | Codex. |
+
+Never start a subagent at `max`, `ultra` or `persistent` unless I ask for it in the request. `claude-opus-5-6` replaces every `claude-opus-*` slug in a pstack skill and has no fast mode. When one provider hits its usage limit, run the work on the other and say so in one line. Without `delegate_task`, use the session's model and say so once.
 
 `setup-pstack` writes that model rule, so in Codex run only its verification steps (`create-verification-skill`, `create-formal-verification-skill`).
+
+## Checking work
+
+Whoever wrote a change never checks it. Claude sessions use this section too.
+
+1. Give the checker the task and the diff, not the writer's reasoning.
+2. The checker runs the code and tries to break it. It does not edit the change.
+3. Every problem it reports carries proof: a failing test or the exact steps and output.
+4. The writer reproduces each problem, fixes the proven ones, and reports the rest to me as questions.
 
 ## Paths
 

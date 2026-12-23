@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+## Remove git worktrees whose work is already on GitHub, in ~/.dotfiles and ~/.repos/github.com/*/*.
+##
+##   worktree-cleanup [--dry-run]
+##
+## A candidate is a branch with a merged same-repo PR whose head or the default branch contains
+## HEAD, or a detached HEAD that an origin branch contains. It goes only when it is clean (untracked
+## files count), not mid-rebase, no process runs inside it, and it saw no commit or checkout for 24
+## hours. Its local branch is deleted only if it still points at the checked commit. Any check that
+## fails to run keeps the worktree.
+set -uo pipefail
+
+dry=0
+[ "${1:-}" = "--dry-run" ] && dry=1
+removed=0 kept=0
+idle_min=$((24 * 60))
+
+busy() {
+  local p c
+  for p in /proc/[0-9]*; do
+    c="$(readlink "$p/cwd" 2>/dev/null)" || continue
+    case "$c/" in "$1"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+recent() {
+  local log
+  log="$(git -C "$1" rev-parse --path-format=absolute --git-path logs/HEAD 2>/dev/null)" || return 0
+  [ -f "$log" ] || return 0
+  [ -z "$(find "$log" -mmin "+$idle_min" 2>/dev/null)" ]
+}
+
+blocker() {
+  local wt="$1" head="$2" st d
+  [ -d "$wt" ] || { echo "directory missing"; return; }
+  [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$head" ] || { echo "HEAD moved"; return; }
+  st="$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null)" || { echo "git status failed"; return; }
+  [ -z "$st" ] || { echo "uncommitted changes"; return; }
+  for d in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    [ -e "$(git -C "$wt" rev-parse --path-format=absolute --git-path "$d")" ] && { echo "a $d is in progress"; return; }
+  done
+  busy "$wt" && { echo "a process is running inside it"; return; }
+  recent "$wt" && { echo "a commit or checkout in the last 24 hours"; return; }
+}
+
+for repo in "$HOME/.dotfiles" "$HOME"/.repos/github.com/*/*; do
+  [ -e "$repo/.git" ] || continue
+  url="$(git -C "$repo" remote get-url origin 2>/dev/null)" || continue
+  slug="$(sed -E 's#.*github.com[:/]##; s#\.git$##' <<<"$url")"
+  if ! git -C "$repo" fetch -q --prune origin 2>/dev/null; then
+    echo "skipped  $(basename "$repo"): git fetch failed"
+    continue
+  fi
+  if ! def="$(gh repo view "$slug" --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)" || [ -z "$def" ]; then
+    echo "skipped  $(basename "$repo"): gh could not read the default branch"
+    continue
+  fi
+  main="origin/$def"
+  if ! merged="$(gh pr list -R "$slug" --state merged --limit 500 --json number,headRefName,headRefOid,isCrossRepository \
+    --jq '.[] | select(.isCrossRepository | not) | "\(.headRefName)\t\(.headRefOid)\t\(.number)"' 2>/dev/null)"; then
+    echo "skipped  $(basename "$repo"): gh could not list merged PRs"
+    continue
+  fi
+  root="$(cd "$repo" && pwd -P)"
+
+  while IFS=$'\t' read -r -d '' wt head br; do
+    [ "$wt" = "$root" ] && continue
+    name="$(basename "$repo") ${wt/#$HOME/\~} ($br)"
+    why=""
+    if [ "$br" = "-" ]; then
+      [ -n "$(git -C "$repo" branch -r --list 'origin/*' --contains "$head" 2>/dev/null)" ] || continue
+    else
+      pr="" ok=0
+      while IFS=$'\t' read -r hb ho num; do
+        [ "$hb" = "$br" ] || continue
+        pr="#$num"
+        if [ "$ho" = "$head" ] || git -C "$repo" merge-base --is-ancestor "$head" "$ho" 2>/dev/null; then ok=1; fi
+      done <<<"$merged"
+      [ -n "$pr" ] || continue
+      git -C "$repo" merge-base --is-ancestor "$head" "$main" 2>/dev/null && ok=1
+      [ "$ok" = 1 ] || why="PR $pr merged, but HEAD has $(git -C "$repo" rev-list --count "$main..$head") commits not in the PR or $main"
+    fi
+    [ -n "$why" ] || why="$(blocker "$wt" "$head")"
+
+    if [ -n "$why" ]; then
+      echo "kept     $name: $why"
+      kept=$((kept + 1))
+      continue
+    elif [ "$dry" = 1 ]; then
+      echo "would rm $name"
+      removed=$((removed + 1))
+      continue
+    fi
+    why="$(blocker "$wt" "$head")"
+    if [ -n "$why" ]; then
+      echo "kept     $name: $why"
+      kept=$((kept + 1))
+    elif git -C "$repo" worktree remove --force "$wt"; then
+      note=""
+      if [ "$br" != "-" ] && ! git -C "$repo" update-ref -d "refs/heads/$br" "$head" 2>/dev/null; then
+        note=", but branch $br was kept because it moved or is checked out elsewhere"
+      fi
+      echo "removed  $name$note"
+      removed=$((removed + 1))
+    else
+      echo "FAILED   $name"
+    fi
+  done < <(git -C "$repo" worktree list --porcelain -z | awk 'BEGIN { RS = "\0"; ORS = "\0" }
+    /^worktree /{p=substr($0,10); h=""; b="-"; next}
+    /^HEAD /{h=$2; next}
+    /^branch /{b=substr($2,12); next}
+    /^$/{if (p != "" && p !~ /\t/) print p"\t"h"\t"b; p=""}')
+done
+
+echo "$removed removed, $kept kept"

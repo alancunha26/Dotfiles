@@ -21,3 +21,5 @@ wonderdraft                  # Fantasy map maker. AUR build needs the Humble zip
 inkscape                     # Vector editor; renders the Al'enyr map (notes-alenyr map skill)
 python-scipy                 # Al'enyr map generator (notes-alenyr map skill): distance fields, label fitting
 python-scikit-image          # Al'enyr map generator: skeletons, contours and road routing
+docker                       # Pack, ship and run any application as a lightweight container
+docker-compose               # Fast, isolated development environments using Docker
