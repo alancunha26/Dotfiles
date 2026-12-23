@@ -21,6 +21,10 @@ keeps the machine in sync. The repo must be cloned to `~/.dotfiles`. `dots --hel
   `dots link`. A directory that apps or `dots` itself write into must be added to `REAL_DIRS`, or
   those writes end up in the repo. `dots adopt` only takes direct children of `$HOME` or of a
   `REAL_DIRS` entry for the same reason.
+- Global agent rules, loaded in every repo: `Configs/.codex/AGENTS.md`, which `Configs/.claude/CLAUDE.md`
+  imports (Codex has no import syntax). Only what must be in context everywhere goes there. Our global
+  skills live in `Configs/.agents/skills/<name>/`, with a relative symlink in `Configs/.claude/skills/`.
+  `Extras/system/etc/codex/config.toml` makes Codex load a `CLAUDE.md` where a repo has no `AGENTS.md`.
 - `Extras/packages/*.txt`: one package per line, `#` comments, repo and AUR names mixed. Every file
   counts as "listed" for `status` and `prune`; `--groups` only narrows what `install` installs.
   `base.txt` holds the installer's packages so `prune` never removes them.
@@ -47,6 +51,16 @@ keeps the machine in sync. The repo must be cloned to `~/.dotfiles`. `dots --hel
   monitor_w/h, window_w/h/x/y, cursor_x/y). `"50% 50%"` passes `--verify-config` but is silently
   ignored at runtime.
 - hypridle, hyprlock and hyprpaper still use their own `.conf` files.
+
+## Changing this machine
+
+- When more than one approach exists, research online how people do it before picking, and name what you found in one line.
+- Prune before adding. No new package, dependency, service, or file without a need you can name. Remove dead parts first.
+- Never touch what already works. Change only what the request names; revert unrelated hunks before handing back.
+- Smallest diff that solves it, one source of truth per decision, no wrapper with one caller.
+- Fix the first place the system went wrong, not a guard where the symptom showed.
+- After changing a running system (a daemon, a server, a systemd unit), reload or restart it yourself and show evidence it applies: the command and its output, a log line, or a screenshot.
+- Prove it on the real thing (run it, read the live value), never on a proxy like "it compiles" or "the file changed".
 
 ## Working on `dots`
 

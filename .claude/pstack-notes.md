@@ -22,7 +22,7 @@ Checks available here: `./dots lint` (it runs `Hyprland --verify-config`), `./do
 | Touching what worked | "keep the workspace icons exactly how they were" | `git diff --stat` lists only files the request named; revert other hunks. For UI, the `visual-parity` diff is zero outside the target. |
 | Adding too much | "why two new packages?", "I don't want zram stuff" | Diff `Extras/packages/` and `pacman -Qqe` before and after; name the reason for each addition. Run `blast-radius` before removing. |
 
-Classes that apply in every repo are rules in the global CLAUDE.md. Add a row when a new class appears here. Drop a row once its mistake can no longer happen.
+The rules behind these classes are in the repo CLAUDE.md, "Changing this machine". Add a row when a new class appears here. Drop a row once its mistake can no longer happen.
 
 Find earlier instances in `~/.claude/history.jsonl` (every prompt the user typed), `git log`, and the CLAUDE.md files.
 
@@ -42,7 +42,7 @@ Find earlier instances in `~/.claude/history.jsonl` (every prompt the user typed
 
 ## reflect
 
-- A lesson for a pstack skill as it applies here goes in that skill's section of this file. A lesson for every repo goes in the global CLAUDE.md, tracked at `Configs/.claude/CLAUDE.md`.
+- A lesson for a pstack skill as it applies here goes in that skill's section of this file. A lesson for every repo goes in the global AGENTS.md, tracked at `Configs/.codex/AGENTS.md`.
 
 ## visual-parity
 
@@ -55,4 +55,4 @@ The poteto-mode playbook gives the rules; this is the procedure here. Measure an
 
 ## write-skill
 
-- Global skills live in `Configs/.claude/skills/<name>/`, linked into `~/.claude/skills/` (`.claude/skills` is in `REAL_DIRS`). Repo skills live in `<repo>/.claude/skills/<name>/`.
+- Global skills live in `Configs/.agents/skills/<name>/`, linked into `~/.agents/skills/` for Codex. A relative symlink in `Configs/.claude/skills/` links them into `~/.claude/skills/` (both are in `REAL_DIRS`). Repo skills live in `<repo>/.claude/skills/<name>/`.

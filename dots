@@ -78,8 +78,9 @@ THEMES_URL=${DOTS_THEMES_REPO:-https://github.com/alancunha26/Themes.git}
 # IM-Fell font pack in assets/ is ours (the IM FELL English SC font the Al'enyr map uses). Its
 # folders stay real too: Wonderdraft (Godot 3) reads the entry type from readdir without stat, so
 # a symlinked folder looks like a file and the pack is skipped. The font file itself is a link.
-# .agents/pstack and .codex hold what Codex and sync-pstack-codex write; only codex.md and AGENTS.md are ours.
-REAL_DIRS=(.agents .agents/pstack .codex .config .config/cliamp .config/gtk-4.0 .config/systemd .config/systemd/user .local .local/bin
+# .agents/pstack, .agents/skills and .codex hold what Codex and sync-pstack-codex write; only codex.md,
+# our own skills and AGENTS.md are ours.
+REAL_DIRS=(.agents .agents/pstack .agents/skills .codex .config .config/cliamp .config/gtk-4.0 .config/systemd .config/systemd/user .local .local/bin
   .local/share .local/share/applications .claude .claude/skills .config/thunderbird .config/thunderbird/default
   .t3 .t3/userdata .local/share/Wonderdraft .local/share/Wonderdraft/assets
   .local/share/Wonderdraft/assets/IM-Fell .local/share/Wonderdraft/assets/IM-Fell/fonts)
@@ -769,6 +770,14 @@ step_apps() {
 
   local name what cmd
   while IFS=$'\x1f' read -r name what cmd; do note "$name: $what${cmd:+. Run: $cmd}"; done < <(mail_todo; backup_todo)
+
+  # Codex's copy of pstack, which our global AGENTS.md reads the unslop rules from. Only the first
+  # copy: run sync-pstack-codex by hand to update it. Last, so a failed download skips nothing else.
+  if [[ -s $HOME/.agents/pstack/VERSION ]]; then
+    ok "pstack for Codex"
+  else
+    run "$HOME/.local/bin/sync-pstack-codex"
+  fi
 }
 
 # Mail accounts can't come from the repo: Bridge keeps its login in the keyring and makes a new

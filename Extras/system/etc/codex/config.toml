@@ -1,0 +1,2 @@
+# Codex reads only AGENTS.md by default. This loads CLAUDE.md in folders that have no AGENTS.md.
+project_doc_fallback_filenames = ["CLAUDE.md"]
