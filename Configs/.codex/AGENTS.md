@@ -18,5 +18,6 @@ A repo's own instructions win on conflict: its AGENTS.md or CLAUDE.md, rules, sk
 
 ## Skills
 
-- Use the `check-work` skill before delegating work, requesting a second opinion, starting a pstack panel or making an image, and when a provider hits its usage limit.
+- In Claude, second opinions, images and every `gpt-6.3-astra` entry in pstack-models.md run through `delegate_task` on `codex`: `gpt-6.3-astra`, `reasoningEffort: high`.
+- When a provider hits its usage limit, or `delegate_task` is missing, use the one you have: `claude-opus-5-6` or `gpt-6.3-astra`, at high. Keep panels at two seats, skip the arena judge, and say in one line that the opinion isn't independent.
 - In Codex, read ~/.agents/pstack/codex.md once per session, before you follow a pstack skill or start a subagent.
