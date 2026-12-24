@@ -9,9 +9,9 @@ Follow the repo's model and provider preferences when specified.
 
 ## In a Claude session
 
-- Implementation runs on Claude, with the models in ~/.claude/rules/pstack-models.md.
+- Implementation runs on the session's own model and effort: start the subagent without `model` or `effort`. The pstack roles are in ~/.claude/rules/pstack-models.md.
 - Codex handles second opinions.
-- Codex here means `delegate_task` on `codex`, `gpt-6.3-astra`, `reasoningEffort: high`. It also runs the arena cross-judge, the `inherit-parent` seat of an arena or interrogate panel, and images.
+- Codex here means `delegate_task` on `codex`, `gpt-6.3-astra`, `reasoningEffort: high`. It also runs every `gpt-6.3-astra` entry in pstack-models.md, and images.
 
 ## In a Codex session
 

@@ -1,3 +1,7 @@
+# Default for new sessions. A model or effort saved in ~/.codex/config.toml wins over it.
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+
 # Codex reads only AGENTS.md by default. This loads CLAUDE.md in folders that have no AGENTS.md.
 project_doc_fallback_filenames = ["CLAUDE.md"]
 

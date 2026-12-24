@@ -28,15 +28,14 @@ pstack is written for Cursor and has no official Codex build. `sync-pstack-codex
 
 pstack's model roles name Claude, Cursor and Gemini models. Skip the `pstack-models` rule and pick by the work, for every subagent, with or without a pstack skill. A model I name in the request wins.
 
-| Work                                                                             | Runs on                                                                                                                                                                     |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Everyday coding, small mechanical edits                                          | `gpt-6.2-sol`, effort `medium`, through `delegate_task` on `codex`.                                                                                                         |
-| Hard work: an unclear bug, a design across modules, concurrency, judgment, prose | `gpt-6.3-astra`, effort `high`, through `delegate_task` on `codex`. When the session already runs on Astra at `high` or below, use `spawn_agent` with no `model` or effort. |
-| Second opinions and arena judging                                               | `claude-opus-5-6`, effort `high`, through `delegate_task` on `claudeAgent`.                                                                                                 |
-| A panel (`arena runners`, `interrogate reviewers`)                               | Two seats: `claude-opus-5-6` at effort `high` on `claudeAgent`, and `gpt-6.3-astra` at effort `high` on `codex`. Drop the Fable seat.                                       |
-| Images                                                                           | Codex.                                                                                                                                                                      |
+| Work                                               | Runs on                                                                                                                                            |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coding, small edits, judgment, prose               | The session's own model and effort: `spawn_agent` with no `model` or effort.                                                                       |
+| Second opinions and arena judging                  | `claude-opus-5-6`, effort `high`, through `delegate_task` on `claudeAgent`.                                                                        |
+| A panel (`arena runners`, `interrogate reviewers`) | Two seats: the session's own model and effort through `spawn_agent`, and `claude-opus-5-6` at effort `high` on `claudeAgent`. Drop the Fable seat. |
+| Images                                             | Codex.                                                                                                                                             |
 
-Never start a subagent at `max`, `ultra` or `persistent` unless I ask for it in the request. `claude-opus-5-6` replaces every `claude-opus-*` slug in a pstack skill and has no fast mode.
+Never start a subagent at `max`, `ultra` or `persistent` unless I ask for it in the request. When the session itself runs at one of them, pass `high`. `claude-opus-5-6` replaces every `claude-opus-*` slug in a pstack skill and has no fast mode.
 
 `setup-pstack` writes that model rule, so in Codex run only its verification steps (`create-verification-skill`, `create-formal-verification-skill`).
 
