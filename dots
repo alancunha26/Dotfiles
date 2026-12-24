@@ -90,8 +90,9 @@ REAL_DIRS=(.agents .agents/pstack .agents/skills .codex .config .config/cliamp .
 # watches is in Extras/system/etc/systemd/system/user@.service.d/oomd.conf.
 SYSTEM_SERVICES=(NetworkManager.service lactd.service fstrim.timer reflector.timer paccache.timer systemd-oomd.service)
 DISPLAY_MANAGER=ly@tty2.service # replaces the getty on the same tty
+# systemd-tmpfiles-*: create and clean the folders in Configs/.config/user-tmpfiles.d.
 USER_SERVICES=(waybar.service hyprpolkitagent.service hyprpaper.service hypridle.service hyprsunset.service dots-check.timer
-  protonmail-bridge.service)
+  protonmail-bridge.service systemd-tmpfiles-setup.service systemd-tmpfiles-clean.timer)
 
 ZSH_PLUGINS=(https://github.com/zsh-users/zsh-autosuggestions https://github.com/jeffreytse/zsh-vi-mode)
 NPM_GLOBALS=(yarn pnpm short-unique-id)

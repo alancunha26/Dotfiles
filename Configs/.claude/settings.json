@@ -2,6 +2,10 @@
   "attribution": {
     "commit": ""
   },
+  "env": {
+    "CLAUDE_CODE_TMPDIR": "/home/alancunha/.cache/agent-tmp",
+    "TMPDIR": "/home/alancunha/.cache/agent-tmp"
+  },
   "permissions": {
     "defaultMode": "auto"
   },

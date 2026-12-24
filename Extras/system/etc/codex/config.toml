@@ -1,2 +1,7 @@
 # Codex reads only AGENTS.md by default. This loads CLAUDE.md in folders that have no AGENTS.md.
 project_doc_fallback_filenames = ["CLAUDE.md"]
+
+# Temp files go to disk, because /tmp is in RAM. Claude has the same path in ~/.claude/settings.json;
+# ~/.config/user-tmpfiles.d/agent-tmp.conf creates the folder and cleans it.
+[shell_environment_policy]
+set = { TMPDIR = "/home/alancunha/.cache/agent-tmp" }
