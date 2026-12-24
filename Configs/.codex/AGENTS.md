@@ -18,5 +18,5 @@ A repo's own instructions win on conflict: its AGENTS.md or CLAUDE.md, rules, sk
 
 ## Skills
 
-- Use the `check-work` skill before you hand back a change, delegate work, start a pstack panel or make an image, and when a provider hits its usage limit.
+- Use the `check-work` skill before delegating work, requesting a second opinion, starting a pstack panel or making an image, and when a provider hits its usage limit.
 - In Codex, read ~/.agents/pstack/codex.md once per session, before you follow a pstack skill or start a subagent.
